@@ -1,7 +1,7 @@
 // Jedna verzija hash joina po programu, za profiliranje u Intel VTune-u.
 //
-// Isti izvorni fajl se prevodi sest puta (vidi build.bat), svaki put sa drugom
-// vrijednoscu VARIJANTA, pa nastane sest .exe fajlova:
+// Isti izvorni fajl se prevodi sedam puta (vidi build.bat), svaki put sa drugom
+// vrijednoscu VARIJANTA, pa nastane sedam .exe fajlova:
 //   1 v1_naivni.exe           - jedna hash tabela od cvorova za cijelu R
 //   2 v2_radix_cvorovi.exe    - radix, bucket je lista cvorova
 //   3 v3_radix_lanac.exe      - radix, lanac kroz nizove indeksa
@@ -9,6 +9,8 @@
 //   5 v5_radix_lanac_pool.exe - radix lanac, baferi za particije zauzeti unaprijed
 //   6 v6_radix_lanac_opt.exe  - kao 5, plus write-combining baferi pri particionisanju
 //                               i __restrict (vidi radix_opt.hpp)
+//   7 v7_radix_lanac_unroll.exe - kao 5, ali particionisanje sa unrollingom po 4 reda
+//                               (particionisi_u4 u radix_join.hpp)
 //
 // Svaki program:
 //   1) generise podatke (ne profilira se),
@@ -41,7 +43,7 @@
 #endif
 
 #ifndef VARIJANTA
-#error "Prevedi sa /DVARIJANTA=1..6 (vidi build.bat)"
+#error "Prevedi sa /DVARIJANTA=1..7 (vidi build.bat)"
 #endif
 
 #if VARIJANTA == 1
@@ -56,8 +58,10 @@ static const char* NAZIV = "radix CSR";
 static const char* NAZIV = "radix lanac pool";
 #elif VARIJANTA == 6
 static const char* NAZIV = "radix lanac opt";
+#elif VARIJANTA == 7
+static const char* NAZIV = "radix lanac unroll";
 #else
-#error "VARIJANTA mora biti 1..6"
+#error "VARIJANTA mora biti 1..7"
 #endif
 
 int main(int argc, char** argv) {
@@ -79,7 +83,7 @@ int main(int argc, char** argv) {
     std::printf("%s, R = %zu, S = %zu, B = %d, cilj %.1f s\n", NAZIV, N_R, N_S, B, sekunde);
 #endif
 
-#if VARIJANTA == 5
+#if VARIJANTA == 5 || VARIJANTA == 7
     // Pool: baferi zauzeti jednom, izvan profilisanog dijela (resize upise nule,
     // pa su sve stranice vec mapirane).
     Particije Rp, Sp;
@@ -117,6 +121,10 @@ int main(int argc, char** argv) {
         particionisi_opt(R, B, Rp);
         particionisi_opt(S, B, Sp);
         rez = join_particija_opt(Rp, Sp, B);
+#elif VARIJANTA == 7
+        particionisi_u4(R, B, Rp);
+        particionisi_u4(S, B, Sp);
+        rez = join_particija_lanac(Rp, Sp, B);
 #endif
         // Rezultat se mora iskoristiti, inace ga kompajler moze izbaciti.
         if (!isti(rez, ocekivano)) { ok = false; break; }

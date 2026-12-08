@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prevodi sest verzija hash joina GCC-om u sest .exe fajlova u bin/gcc/
+# Prevodi sedam verzija hash joina GCC-om u sedam .exe fajlova u bin/gcc/
 # (MSVC verzije iz build.bat ostaju u bin/, pa se mogu porediti).
 #
 # Pokretanje iz terminala "MSYS2 UCRT64" (treba: pacman -S mingw-w64-ucrt-x86_64-gcc):
@@ -63,6 +63,7 @@ prevedi 3 v3_radix_lanac
 prevedi 4 v4_radix_csr
 prevedi 5 v5_radix_lanac_pool
 prevedi 6 v6_radix_lanac_opt
+prevedi 7 v7_radix_lanac_unroll
 
 echo
 echo "Gotovo. Programi su u $OUT/:"

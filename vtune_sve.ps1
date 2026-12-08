@@ -1,4 +1,4 @@
-# Pokrece VTune "Microarchitecture Exploration" za svih 6 verzija joina
+# Pokrece VTune "Microarchitecture Exploration" za svih 7 verzija joina
 # i snima tekstualni sazetak svake u docs\<kompajler>\<verzija>_summary.txt.
 #
 # MORA se pokrenuti kao administrator (inace VTune ne moze do sampling drajvera):
@@ -20,7 +20,7 @@ param(
 $ErrorActionPreference = "Continue"
 $repo  = $PSScriptRoot
 $vtune = "${env:ProgramFiles(x86)}\Intel\oneAPI\vtune\latest\bin64\vtune.exe"
-$verzije = "v1_naivni", "v2_radix_cvorovi", "v3_radix_lanac", "v4_radix_csr", "v5_radix_lanac_pool", "v6_radix_lanac_opt"
+$verzije = "v1_naivni", "v2_radix_cvorovi", "v3_radix_lanac", "v4_radix_csr", "v5_radix_lanac_pool", "v6_radix_lanac_opt", "v7_radix_lanac_unroll"
 
 if ($Kompajler -eq "gcc") { $bin = "$repo\bin\gcc"; $build = "build_gcc.sh (MSYS2 UCRT64)" }
 else                      { $bin = "$repo\bin";     $build = "build.bat" }

@@ -1,5 +1,5 @@
 @echo off
-rem Prevodi sest verzija hash joina u sest .exe fajlova u bin\ (za Intel VTune).
+rem Prevodi sedam verzija hash joina u sedam .exe fajlova u bin\ (za Intel VTune).
 rem Pokretanje: dvoklik ili "build.bat" iz bilo kojeg Command Prompta.
 rem Ako cl.exe nije u PATH-u, sam ucita Visual Studio okruzenje (vcvars64).
 setlocal
@@ -36,12 +36,13 @@ rem /O2 = optimizacije (Release), /Zi + /DEBUG = simboli da VTune pokaze imena f
 rem /Qvec-report:2 = izvjestaj koje petlje su vektorizovane i zasto nisu (u bin\obj\<verzija>.log)
 set FLAGS=/nologo /O2 /Zi /EHsc /std:c++17 /W3 /Qvec-report:2
 
-call :prevedi 1 v1_naivni           || exit /b 1
-call :prevedi 2 v2_radix_cvorovi    || exit /b 1
-call :prevedi 3 v3_radix_lanac      || exit /b 1
-call :prevedi 4 v4_radix_csr        || exit /b 1
-call :prevedi 5 v5_radix_lanac_pool || exit /b 1
-call :prevedi 6 v6_radix_lanac_opt  || exit /b 1
+call :prevedi 1 v1_naivni             || exit /b 1
+call :prevedi 2 v2_radix_cvorovi      || exit /b 1
+call :prevedi 3 v3_radix_lanac        || exit /b 1
+call :prevedi 4 v4_radix_csr          || exit /b 1
+call :prevedi 5 v5_radix_lanac_pool   || exit /b 1
+call :prevedi 6 v6_radix_lanac_opt    || exit /b 1
+call :prevedi 7 v7_radix_lanac_unroll || exit /b 1
 
 echo.
 echo Gotovo. Programi su u bin\:

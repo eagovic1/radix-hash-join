@@ -15,6 +15,15 @@
 #include "lanac_tabela.hpp"
 #include "csr_tabela.hpp"
 
+// Zabrana inlininga, da VTune particionisanje vidi kao zasebnu funkciju.
+#if defined(_MSC_VER)
+#define RJ_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__)
+#define RJ_NOINLINE __attribute__((noinline))
+#else
+#define RJ_NOINLINE
+#endif
+
 // Tabela podijeljena na particije: redovi particije p su
 // redovi[pocetak[p]] .. redovi[pocetak[p + 1] - 1].
 struct Particije {
@@ -30,7 +39,7 @@ inline uint32_t particija(uint32_t key, uint32_t maska) { return key & maska; }
 // u postojeci izlaz. Ako izlaz.redovi vec ima ulaz.size() elemenata (npr. iz
 // prethodnog poziva), resize ne trazi novu memoriju, pa nema page faultova:
 // stranice su vec mapirane, i samo se prepisuju.
-inline void particionisi_u(const std::vector<Red>& ulaz, int B, Particije& izlaz) {
+RJ_NOINLINE inline void particionisi_u(const std::vector<Red>& ulaz, int B, Particije& izlaz) {
     const size_t P = size_t(1) << B;
     const uint32_t maska = (uint32_t)P - 1;
 
@@ -49,6 +58,48 @@ inline void particionisi_u(const std::vector<Red>& ulaz, int B, Particije& izlaz
     std::vector<size_t> pozicija(izlaz.pocetak.begin(), izlaz.pocetak.end() - 1);
     for (const Red& r : ulaz)
         izlaz.redovi[pozicija[particija(r.key, maska)]++] = r;
+}
+
+// Kao particionisi_u, ali sa unrollingom po 4 reda:
+// - histogram u 4 odvojena niza brojaca (h0..h3), pa uzastopni redovi
+//   ne cekaju jedan drugog na istom brojacu; na kraju se saberu
+// - raspodjela: prvo se ucitaju 4 reda i izracunaju 4 particije
+//   (nezavisan posao), pa tek onda 4 upisa
+RJ_NOINLINE inline void particionisi_u4(const std::vector<Red>& ulaz, int B, Particije& izlaz) {
+    const size_t P = size_t(1) << B;
+    const uint32_t maska = (uint32_t)P - 1;
+    const size_t n = ulaz.size();
+    const Red* in = ulaz.data();
+
+    std::vector<size_t> h(4 * P, 0);
+    size_t *h0 = &h[0], *h1 = &h[P], *h2 = &h[2 * P], *h3 = &h[3 * P];
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        h0[in[i].key & maska]++;
+        h1[in[i + 1].key & maska]++;
+        h2[in[i + 2].key & maska]++;
+        h3[in[i + 3].key & maska]++;
+    }
+    for (; i < n; ++i) h0[in[i].key & maska]++;
+
+    izlaz.pocetak.assign(P + 1, 0);
+    for (size_t p = 0; p < P; ++p)
+        izlaz.pocetak[p + 1] = izlaz.pocetak[p] + h0[p] + h1[p] + h2[p] + h3[p];
+
+    izlaz.redovi.resize(n);
+    std::vector<size_t> pozicija(izlaz.pocetak.begin(), izlaz.pocetak.end() - 1);
+    Red* out = izlaz.redovi.data();
+    size_t* poz = pozicija.data();
+    for (i = 0; i + 4 <= n; i += 4) {
+        const Red r0 = in[i], r1 = in[i + 1], r2 = in[i + 2], r3 = in[i + 3];
+        const uint32_t p0 = r0.key & maska, p1 = r1.key & maska,
+                       p2 = r2.key & maska, p3 = r3.key & maska;
+        out[poz[p0]++] = r0;
+        out[poz[p1]++] = r1;
+        out[poz[p2]++] = r2;
+        out[poz[p3]++] = r3;
+    }
+    for (; i < n; ++i) out[poz[in[i].key & maska]++] = in[i];
 }
 
 // Isto, ali u novi izlaz: svaki poziv trazi novu memoriju od operativnog sistema
