@@ -1,0 +1,262 @@
+Elapsed Time: 3.442s
+    Clockticks: 13,174,400,000
+    Instructions Retired: 25,633,500,000
+    CPI Rate: 0.514
+    MUX Reliability: 0.918
+    Retiring: 43.2% of Pipeline Slots
+        Light Operations: 35.8% of Pipeline Slots
+            FP Arithmetic: 0.0% of uOps
+                FP x87: 0.0% of uOps
+                FP Scalar: 0.0% of uOps
+                FP Vector: 0.0% of uOps
+                    128-bit FP Vector: 0.0% of uOps
+                    256-bit FP Vector: 0.0% of uOps
+                    512-bit FP Vector: 0.0% of uOps
+            Memory Operations: 10.9% of Pipeline Slots
+            Branch Instructions: 4.6% of Pipeline Slots
+            Other: 20.3% of Pipeline Slots
+                Nop Instructions: 0.6% of Pipeline Slots
+        Heavy Operations: 7.4% of Pipeline Slots
+            Few Uops Instructions: 6.2% of Pipeline Slots
+            Microcode Sequencer: 1.2% of Pipeline Slots
+                Assists: 0.0% of Pipeline Slots
+                    FP Assists: 0.0% of Pipeline Slots
+                CISC: 1.2% of Pipeline Slots
+    Front-End Bound: 9.0% of Pipeline Slots
+        Front-End Latency: 2.3% of Pipeline Slots
+            ICache Misses: 0.1% of Clockticks
+                Code L2 Hit: 0.0% of Clockticks
+                Code L2 Miss: 0.4% of Clockticks
+            ITLB Misses: 5.4% of Clockticks
+                Code STLB Hit: 4.9% of Clockticks
+                Code STLB Miss: 0.4% of Clockticks
+                    Code STLB Miss 4K: 0.0% of Clockticks
+                    Code STLB Miss 2M: 0.0% of Clockticks
+            Branch Resteers: 0.5% of Clockticks
+                Mispredicts Resteers: 0.4% of Clockticks
+                Clears Resteers: 0.0% of Clockticks
+                Unknown Branches: 0.1% of Clockticks
+            MS Switches: 1.6% of Clockticks
+            Length Changing Prefixes: 0.0% of Clockticks
+            DSB Switches: 0.2% of Clockticks
+        Front-End Bandwidth: 6.7% of Pipeline Slots
+            Front-End Bandwidth MITE: 0.8% of Pipeline Slots
+                Decoder-0 Alone: 0.2% of Pipeline Slots
+                %MITE_4wide: 0.8% of Clockticks
+            Front-End Bandwidth DSB: 1.2% of Pipeline Slots
+            Front-End Bandwidth LSD: 5.4% of Pipeline Slots
+            MS: 0.7% of Pipeline Slots
+            (Info) DSB Coverage: 4.5%
+            (Info) LSD Coverage: 88.0%
+            (Info) DSB Misses: 0.7% of Pipeline Slots
+    Bad Speculation: 0.0% of Pipeline Slots
+        Branch Mispredict: 0.0% of Pipeline Slots
+            Other Mispredicts
+        Machine Clears: 0.0% of Pipeline Slots
+            Other Nukes: 0.0% of Pipeline Slots
+    Back-End Bound: 57.8% of Pipeline Slots
+     | A significant portion of pipeline slots are remaining empty. When
+     | operations take too long in the back-end, they introduce bubbles in the
+     | pipeline that ultimately cause fewer pipeline slots containing useful
+     | work to be retired per cycle than the machine is capable to support. This
+     | opportunity cost results in slower execution. Long-latency operations
+     | like divides and memory operations can cause this, as can too many
+     | operations being directed to a single execution port (for example, more
+     | multiply operations arriving in the back-end per cycle than the execution
+     | unit can support).
+     |
+        Memory Bound: 34.6% of Pipeline Slots
+         | The metric value is high. This can indicate that the significant
+         | fraction of execution pipeline slots could be stalled due to demand
+         | memory load and stores. Use Memory Access analysis to have the metric
+         | breakdown by memory hierarchy, memory bandwidth information,
+         | correlation by memory objects.
+         |
+            L1 Bound: 10.8% of Clockticks
+             | This metric estimates how often the CPU was stalled without loads
+             | missing the L1 Data (L1D) cache. The L1D cache typically has the
+             | shortest latency. However, in certain cases like loads blocked on
+             | older stores, a load might suffer due to high latency even though
+             | it is being satisfied by the L1D. Another example is loads who
+             | miss in the TLB. These cases are characterized by execution unit
+             | stalls, while some non-completed demand load live in the machine
+             | without having that demand load missing the L1 cache.
+             |
+                DTLB Overhead: 0.5% of Clockticks
+                 | Issue: A significant portion of cycles is being spent
+                 | handling first-level data TLB misses.
+                 | 
+                 | Tips:
+                 | 
+                 | 1.  As with ordinary data caching, focus on improving data
+                 | locality and reducing the working-set size to minimize the
+                 | DTLB overhead.
+                 | 
+                 | 2. Consider using Profile-Guided Optimization (PGO) to
+                 | collocate frequently-used data on the same page.
+                 | 
+                 | 3. Try using larger page sizes for large amounts of
+                 | frequently-used data.
+                 |
+                    Load STLB Hit: 0.3% of Clockticks
+                    Load STLB Miss: 0.2% of Clockticks
+                        Load STLB Miss 4K: 0.0% of Clockticks
+                        Load STLB Miss 2M: 0.0% of Clockticks
+                        Load STLB Miss 1G: 0.0% of Clockticks
+                Loads Blocked by Store Forwarding: 1.2% of Clockticks
+                L1 Latency Dependency: 16.1% of Clockticks
+                 | This metric estimates the fraction of cycles with demand load
+                 | accesses that hit the L1D cache. The short latency of the L1D
+                 | cache may be exposed in pointer-chasing memory access
+                 | patterns as an example.
+                 |
+                Lock Latency: 0.3% of Clockticks
+                 | A significant fraction of CPU cycles spent handling cache
+                 | misses due to lock operations. Due to the microarchitecture
+                 | handling of locks, they are classified as L1 Bound regardless
+                 | of what memory source satisfied them. Note that this metric
+                 | value may be highlighted due to Store Latency issue.
+                 |
+                Split Loads: 0.0% of Clockticks
+                4K Aliasing: 1.9% of Clockticks
+                FB Full: 3.1% of Clockticks
+                 | This metric does a rough estimation of how often L1D Fill
+                 | Buffer unavailability limited additional L1D miss memory
+                 | access requests to proceed. The higher the metric value, the
+                 | deeper the memory hierarchy level the misses are satisfied
+                 | from. Often it hints on approaching bandwidth limits (to L2
+                 | cache, L3 cache or external memory). Avoid adding software
+                 | prefetches if indeed memory BW limited.
+                 |
+            L2 Bound: 9.0% of Clockticks
+             | This metric shows how often machine was stalled on L2 cache.
+             | Avoiding cache misses (L1 misses/L2 hits) will improve the
+             | latency and increase performance.
+             |
+                L2 Hit Latency: 45.2% of Clockticks
+                 | L2 Hit Latency
+                 |
+            L3 Bound: 0.0% of Clockticks
+                L3 Latency: 0.0% of Clockticks
+                SQ Full: 0.0% of Clockticks
+            DRAM Bound: 2.2% of Clockticks
+                Memory Bandwidth: 28.4% of Clockticks
+                Memory Latency: 24.2% of Clockticks
+            Store Bound: 23.8% of Clockticks
+             | Issue: CPU was stalled on store operations for a significant
+             | fraction of cycles.
+             | 
+             | Tips: Consider False Sharing analysis as your next step.
+             |
+                Store Latency: 44.8% of Clockticks
+                 | This metric represents a fraction of cycles the CPU spent
+                 | handling long-latency store misses (missing the 2nd level
+                 | cache). Consider avoiding/reducing unnecessary (or easily
+                 | loadable/computable) memory store. Note that this metric
+                 | value may be highlighted due to a Lock Latency issue.
+                 |
+                Split Stores: 0.0%
+                DTLB Store Overhead: 31.4% of Clockticks
+                 | Issue: A significant fraction of cycles is spent on handling
+                 | first-level data TLB store misses.
+                 | 
+                 | Tips:
+                 | 
+                 | 1. As with ordinary data caching, focus on improving data
+                 | locality and reducing working-set size to minimize the DTLB
+                 | overhead.
+                 | 
+                 | 2. Consider using Profile-Guided Optimization (PGO) to
+                 | collocate frequently-used data on the same page.
+                 | 
+                 | 3. Try using larger page sizes for large amounts of
+                 | frequently-used data.
+                 |
+                    Store STLB Hit: 25.5% of Clockticks
+                     | In significant fraction of cycles where the TLB was
+                     | missed by store accesses, hitting in the second-level TLB
+                     | (STLB).
+                     |
+                    Store STLB Miss: 5.9% of Clockticks
+                     | In significant fraction of cycles where the STLB was
+                     | missed by store accesses, performing a hardware page
+                     | walk.
+                     |
+                        Store STLB Miss 4K: 5.9% of Clockticks
+                         | This metric estimates the fraction of cycles to walk
+                         | the memory paging structures to cache translation of
+                         | 4 KB pages for data store accesses.
+                         |
+                        Store STLB Miss 2M: 0.0% of Clockticks
+                        Store STLB Miss 1G: 0.0% of Clockticks
+        Core Bound: 23.2% of Pipeline Slots
+         | This metric represents how much Core non-memory issues were of a
+         | bottleneck. Shortage in hardware compute resources, or dependencies
+         | software's instructions are both categorized under Core Bound. Hence
+         | it may indicate the machine ran out of an OOO resources, certain
+         | execution units are overloaded or dependencies in program's data- or
+         | instruction- flow are limiting the performance (e.g. FP-chained long-
+         | latency arithmetic operations).
+         |
+            Divider: 0.0% of Clockticks
+                FP Divider: 0.0% of Clockticks
+                INT Divider: 0.0% of Clockticks
+            Serializing Operations: 4.1% of Clockticks
+                Slow Pause: 0.0% of Clockticks
+            Port Utilization: 11.6% of Clockticks
+                Cycles of 0 Ports Utilized: 0.7% of Clockticks
+                    Mixing Vectors: 0.0% of Clockticks
+                Cycles of 1 Port Utilized: 7.1% of Clockticks
+                Cycles of 2 Ports Utilized: 8.7% of Clockticks
+                Cycles of 3+ Ports Utilized: 45.6% of Clockticks
+                    ALU Operation Utilization: 33.8% of Clockticks
+                        Port 0: 33.9% of Clockticks
+                        Port 1: 30.2% of Clockticks
+                        Port 5: 32.7% of Clockticks
+                        Port 6: 38.2% of Clockticks
+                    Load Operation Utilization: 29.0% of Clockticks
+                    Store Operation Utilization: 13.8% of Clockticks
+                Vector Capacity Usage (FPU): 0.0%
+    Average CPU Frequency: 4.498 GHz
+    Total Thread Count: 3
+    Paused Time: 0.324s
+Effective Physical Core Utilization: 10.4% (0.832 out of 8)
+ | The metric value is low, which may signal a poor physical CPU cores
+ | utilization caused by:
+ |     - load imbalance
+ |     - threading runtime overhead
+ |     - contended synchronization
+ |     - thread/process underutilization
+ |     - incorrect affinity that utilizes logical cores instead of physical
+ |       cores
+ | Explore sub-metrics to estimate the efficiency of MPI and OpenMP parallelism
+ | or run the Locks and Waits analysis to identify parallel bottlenecks for
+ | other parallel runtimes.
+ |
+    Effective Logical Core Utilization: 5.9% (0.939 out of 16)
+     | The metric value is low, which may signal a poor logical CPU cores
+     | utilization. Consider improving physical core utilization as the first
+     | step and then look at opportunities to utilize logical cores, which in
+     | some cases can improve processor throughput and overall performance of
+     | multi-threaded applications.
+     |
+Collection and Platform Info
+    Application Command Line: C:\dev\radix-hash-join\bin\v4_radix_csr.exe 
+    Operating System: Microsoft Windows 11
+    Computer Name: DESKTOP-E3A6NUS
+    Result Size: 31.8 MB 
+    Collection start time: 15:05:58 08/12/2026 UTC
+    Collection stop time: 15:06:02 08/12/2026 UTC
+    Collector Type: Event-based sampling driver
+    CPU
+        Name: Intel(R) microarchitecture code named Tigerlake H
+        Frequency: 2.304 GHz
+        Logical CPU Count: 16
+        Cache Allocation Technology
+            Level 2 capability: not detected
+            Level 3 capability: not detected
+
+If you want to skip descriptions of detected performance issues in the report,
+enter: vtune -report summary -report-knob show-issues=false -r <my_result_dir>.
+Alternatively, you may view the report in the csv format: vtune -report
+<report_name> -format=csv.

@@ -1,0 +1,15 @@
+kompajler,verzija,ponavljanja,izvor
+gcc,v1_naivni,14,posebno pokretanje bez VTune-a 17. 11.
+gcc,v2_radix_cvorovi,29,posebno pokretanje bez VTune-a 17. 11.
+gcc,v3_radix_lanac,49,posebno pokretanje bez VTune-a 17. 11.
+gcc,v4_radix_csr,45,posebno pokretanje bez VTune-a 17. 11.
+gcc,v5_radix_lanac_pool,67,posebno pokretanje bez VTune-a 17. 11.
+gcc,v6_radix_lanac_opt,63,posebno pokretanje bez VTune-a 17. 11.
+gcc,v7_radix_lanac_unroll,59,VTune pokretanje 8. 12.
+msvc,v1_naivni,10,VTune pokretanje 8. 12.
+msvc,v2_radix_cvorovi,26,VTune pokretanje 8. 12.
+msvc,v3_radix_lanac,46,VTune pokretanje 8. 12.
+msvc,v4_radix_csr,42,VTune pokretanje 8. 12.
+msvc,v5_radix_lanac_pool,59,VTune pokretanje 8. 12.
+msvc,v6_radix_lanac_opt,55,VTune pokretanje 8. 12.
+msvc,v7_radix_lanac_unroll,58,VTune pokretanje 8. 12.
