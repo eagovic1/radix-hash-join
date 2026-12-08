@@ -1,0 +1,19 @@
+kompajler,verzija,naziv,ms,min_ms,max_ms,pokretanja
+gcc,v1_naivni,v1 naivni,231.7,225.8,253.9,5
+gcc,v2_radix_cvorovi,v2 radix čvorovi,110.8,106.6,112.3,5
+gcc,v3_radix_lanac,v3 radix lanac,63.2,62.5,72.5,5
+gcc,v4_radix_csr,v4 radix CSR,68.1,66.9,78.6,5
+gcc,v5_radix_lanac_pool,v5 radix lanac pool,46.8,46.4,52.8,5
+gcc,v6_radix_lanac_opt,v6 radix lanac opt,49.2,48.2,56.0,5
+gcc,v7_radix_lanac_unroll,v7 radix lanac unroll,49.1,46.1,52.5,5
+gcc,v8_radix_lanac_omp,v8 radix lanac omp (16 niti),14.3,14.0,17.2,5
+gcc,v9_radix_lanac_omp_simd,v9 radix lanac omp simd (16 niti),14.4,14.3,16.0,5
+msvc,v1_naivni,v1 naivni,251.0,244.6,340.7,5
+msvc,v2_radix_cvorovi,v2 radix čvorovi,106.6,105.6,115.9,5
+msvc,v3_radix_lanac,v3 radix lanac,62.4,61.1,64.3,5
+msvc,v4_radix_csr,v4 radix CSR,65.4,65.3,68.1,5
+msvc,v5_radix_lanac_pool,v5 radix lanac pool,47.4,47.3,48.3,5
+msvc,v6_radix_lanac_opt,v6 radix lanac opt,50.3,49.6,53.3,5
+msvc,v7_radix_lanac_unroll,v7 radix lanac unroll,46.5,45.6,48.7,5
+msvc,v8_radix_lanac_omp,v8 radix lanac omp (16 niti),13.9,13.7,15.9,5
+msvc,v9_radix_lanac_omp_simd,v9 radix lanac omp simd (16 niti),14.3,13.6,14.6,5

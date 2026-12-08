@@ -13,3 +13,7 @@ msvc,v4_radix_csr,42,VTune pokretanje 8. 12.
 msvc,v5_radix_lanac_pool,59,VTune pokretanje 8. 12.
 msvc,v6_radix_lanac_opt,55,VTune pokretanje 8. 12.
 msvc,v7_radix_lanac_unroll,58,VTune pokretanje 8. 12.
+gcc,v8_radix_lanac_omp,202,VTune pokretanje 8. 12. (16 niti)
+gcc,v9_radix_lanac_omp_simd,197,VTune pokretanje 8. 12. (16 niti)
+msvc,v8_radix_lanac_omp,214,VTune pokretanje 8. 12. (16 niti)
+msvc,v9_radix_lanac_omp_simd,208,VTune pokretanje 8. 12. (16 niti)
