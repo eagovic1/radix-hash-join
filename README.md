@@ -1,17 +1,17 @@
 # radix-hash-join
 
-Poređenje šest verzija hash joina dvije tabele `R ⋈ S` po ključu. Program `main.cpp` izmjeri prvih pet na istim podacima, radix verzije za više vrijednosti broja bitova B, i ispiše tabelu sa vremenima i cache promašajima. Svih šest se prevodi i u posebne programe za profiliranje u Intel VTune-u. Isti join se može pokrenuti i u [DuckDB](https://duckdb.org)-u kao industrijskoj referenci.
+Poređenje sedam verzija hash joina dvije tabele `R ⋈ S` po ključu. Program `main.cpp` izmjeri prvih pet na istim podacima, radix verzije za više vrijednosti broja bitova B, i ispiše tabelu sa vremenima i cache promašajima. Svih sedam se prevodi i u posebne programe za profiliranje u Intel VTune-u. Isti join se može pokrenuti i u [DuckDB](https://duckdb.org)-u kao industrijskoj referenci.
 
 ## Sadržaj
 
-- [Šest verzija](#šest-verzija) · detaljnije u [DOKUMENTACIJA.md](DOKUMENTACIJA.md)
+- [Sedam verzija](#sedam-verzija) · detaljnije u [DOKUMENTACIJA.md](DOKUMENTACIJA.md)
 - Pokretanje: [Linux](#linux) · [Windows](#windows) · [macOS](#macos-samo-vrijeme)
 - [Poređenje sa DuckDB-om](#poređenje-sa-duckdb-om)
 - [Profiliranje u Intel VTune-u](#profiliranje-u-intel-vtune-u-windows)
 
-## Šest verzija
+## Sedam verzija
 
-Naziv svake verzije je način joina + raspored hash tabele. Radix čvorovi, lanac i CSR imaju isto particionisanje i razlikuju se samo po tome kako su redovi jednog bucketa smješteni u memoriji. Radix lanac pool je radix lanac kojem se mijenja samo memorija za particije. Radix lanac opt je radix lanac pool sa optimizacijama particionisanja koje je predložila VTune analiza.
+Naziv svake verzije je način joina + raspored hash tabele. Radix čvorovi, lanac i CSR imaju isto particionisanje i razlikuju se samo po tome kako su redovi jednog bucketa smješteni u memoriji. Radix lanac pool je radix lanac kojem se mijenja samo memorija za particije. Radix lanac opt i radix lanac unroll su radix lanac pool sa dvije različite optimizacije particionisanja, nastale na osnovu VTune analize.
 
 | Verzija | Šta radi | Hash tabela (raspored bucketa) |
 |---|---|---|
@@ -21,6 +21,7 @@ Naziv svake verzije je način joina + raspored hash tabele. Radix čvorovi, lana
 | **radix CSR** | isto particionisanje | uzastopan komad jednog niza, bez lanca ([`csr_tabela.hpp`](csr_tabela.hpp)), jedna tabela za sve particije |
 | **radix lanac pool** | isto particionisanje, ali u bafere zauzete jednom, unaprijed (kao memorijski pool u bazi) | ista kao radix lanac |
 | **radix lanac opt** | kao radix lanac pool, ali particionisanje piše preko write-combining bafera od jedne keš linije, plus `__restrict` ([`radix_opt.hpp`](radix_opt.hpp)) | lanac kroz nizove indeksa, nizovi zauzeti jednom za najveću particiju |
+| **radix lanac unroll** | kao radix lanac pool, ali particionisanje sa unrollingom po 4 reda: 4 odvojena histograma i raspodjela 4 reda po iteraciji (`particionisi_u4` u [`radix_join.hpp`](radix_join.hpp)) | ista kao radix lanac |
 
 Tabela od čvorova je namjerno spora referentna verzija: na vrhu [`cvor_tabela.hpp`](cvor_tabela.hpp) su numerisane njene slabosti [1]–[6]. Radix lanac uklanja [1], [2], [3] i [6], a radix CSR uklanja i [5] (obilazak lanca). [4] ostaje u svim verzijama.
 
@@ -30,22 +31,25 @@ Radix lanac pool ne traži novu memoriju od operativnog sistema u svakom pokreta
 
 Radix lanac opt smanjuje Store Bound (DTLB) iz VTune analize radix lanac poola sa ~20% na ~6%, ali dodaje pogrešno predviđene skokove, pa je sa B = 8 oko 5% sporija. Brža je tek od B ≈ 11. Postoji samo kao VTune program, nije u `main.cpp`. Detaljnije u [DOKUMENTACIJA.md](DOKUMENTACIJA.md#6-radix-lanac-opt-write-combining-baferi).
 
+Radix lanac unroll daje procesoru više nezavisnog posla po iteraciji particionisanja. VTune za radix lanac pool pokazuje da particionisanje uzima ~70% vremena, uz Back-End Bound 66% i Memory Bound 44%. Izlaz je identičan kao kod radix lanac poola (provjerava [`test_unroll.cpp`](test_unroll.cpp)). Na i7-11800H je particionisanje 3–6% brže pri B = 6–8, a 14–18% sporije pri B = 4. U ukupnom vremenu joina razlika je unutar šuma (B = 8: ~81–89 prema ~80–85 ms za pool; B = 6: ~65–68 prema ~68–69 ms). Postoji samo kao VTune program. Detaljnije u [DOKUMENTACIJA.md](DOKUMENTACIJA.md#7-radix-lanac-unroll-particionisanje-sa-unrollingom-po-4-reda).
+
 ## Fajlovi
 
 | Fajl | Sadržaj |
 |---|---|
 | [`main.cpp`](main.cpp) | mjeri verzije 1–5 (radix za B = 2, 4, 6, 8) i ispisuje tabelu |
 | [`hash_join.hpp`](hash_join.hpp) | naivni hash join: build (hash tabela od cijele R) + probe (svaki red S) |
-| [`radix_join.hpp`](radix_join.hpp) | particionisanje R i S (u novu ili postojeću memoriju), i join po particijama za čvorove, lanac i CSR |
+| [`radix_join.hpp`](radix_join.hpp) | particionisanje R i S (u novu ili postojeću memoriju; `particionisi_u4` sa unrollingom za verziju 7), i join po particijama za čvorove, lanac i CSR |
 | [`cvor_tabela.hpp`](cvor_tabela.hpp) | `CvorTabela`: lančana hash tabela sa čvorovima, sa spiskom namjernih slabosti za optimizaciju |
 | [`lanac_tabela.hpp`](lanac_tabela.hpp) | `LanacTabela`: bucket je lanac kroz nizove indeksa, bez čvorova i bez alokacije po particiji |
 | [`csr_tabela.hpp`](csr_tabela.hpp) | `CsrTabela`: bucket je uzastopan komad niza (histogram → prefiksni zbir → raspodjela) |
 | [`common.hpp`](common.hpp) | generisanje podataka, provjera rezultata, mjerenje vremena i cache promašaja |
 | [`duckdb_join.py`](duckdb_join.py) | isti join u DuckDB-u, za poređenje |
 | [`radix_opt.hpp`](radix_opt.hpp) | verzija 6: particionisanje preko write-combining bafera i join sa nizovima zauzetim jednom |
-| [`vtune_main.cpp`](vtune_main.cpp) | jedna verzija joina po programu (`VARIJANTA` 1–6), za VTune |
-| [`build.bat`](build.bat) / [`build_gcc.sh`](build_gcc.sh) | prevode `vtune_main.cpp` u 6 programa, MSVC-om (`bin\`) ili GCC-om (`bin\gcc\`) |
-| [`vtune_sve.ps1`](vtune_sve.ps1) | pokreće VTune analizu za svih 6 programa i snima sažetke u `docs\` |
+| [`vtune_main.cpp`](vtune_main.cpp) | jedna verzija joina po programu (`VARIJANTA` 1–7), za VTune |
+| [`test_unroll.cpp`](test_unroll.cpp) | test: `particionisi_u4` (verzija 7) daje bajt po bajt isti izlaz kao `particionisi_u` (verzija 5) |
+| [`build.bat`](build.bat) / [`build_gcc.sh`](build_gcc.sh) | prevode `vtune_main.cpp` u 7 programa, MSVC-om (`bin\`) ili GCC-om (`bin\gcc\`) |
+| [`vtune_sve.ps1`](vtune_sve.ps1) | pokreće VTune analizu za svih 7 programa i snima sažetke u `docs\` |
 | [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html) | vizuelno poređenje VTune rezultata svih 6 verzija |
 | [`vizualizacija.html`](vizualizacija.html) | vizualizacija rasporeda tabele od čvorova i lanca |
 
@@ -143,8 +147,10 @@ Svaka verzija joina se prevodi u svoj `.exe`, koji pokreće samo tu verziju:
 build.bat
 ```
 
-Nastaju `bin\v1_naivni.exe`, `bin\v2_radix_cvorovi.exe`, `bin\v3_radix_lanac.exe`, `bin\v4_radix_csr.exe`, `bin\v5_radix_lanac_pool.exe` i `bin\v6_radix_lanac_opt.exe`.
+Nastaju `bin\v1_naivni.exe`, `bin\v2_radix_cvorovi.exe`, `bin\v3_radix_lanac.exe`, `bin\v4_radix_csr.exe`, `bin\v5_radix_lanac_pool.exe`, `bin\v6_radix_lanac_opt.exe` i `bin\v7_radix_lanac_unroll.exe`.
 Verzija 6 (`radix_opt.hpp`) je radix lanac pool sa software write-combining baferima pri particionisanju i `__restrict`. Sa B = 8 smanjuje Store Bound (DTLB), ali dodaje pogrešno predviđene skokove, pa je oko 5% sporija od verzije 5. Brža je tek od B ≈ 11.
+Verzija 7 je radix lanac pool sa unrollingom particionisanja po 4 reda. Na ovom računaru je u ukupnom vremenu jednaka verziji 5 (vidi gore).
+Test ispravnosti za verziju 7: `g++ -O2 -std=c++17 test_unroll.cpp -o bin/gcc/test_unroll.exe && bin/gcc/test_unroll.exe`.
 Treba Visual Studio 2022 sa "Desktop development with C++". Ako je instaliran VTune, koristi se ITT API, pa VTune mjeri samo join, bez generisanja podataka.
 
 Iste verzije se mogu prevesti i GCC-om (MSYS2 UCRT64, `pacman -S mingw-w64-ucrt-x86_64-gcc`):
@@ -162,7 +168,7 @@ Join se ponavlja dok ne prođe zadato vrijeme, jer VTune treba bar oko 1 s za po
 Za hardverske brojače (Microarchitecture Exploration) hipervizor mora biti isključen:
 `bcdedit /set hypervisorlaunchtype off`, pa restart. WSL tada ne radi. Vraća se sa `auto`.
 
-`vtune_sve.ps1` profilira svih 6 verzija i snima sažetke u `docs/gcc/` (ili `docs/msvc/` sa `-Kompajler msvc`). Pokreće se iz PowerShella otvorenog kao administrator:
+`vtune_sve.ps1` profilira svih 7 verzija i snima sažetke u `docs/gcc/` (ili `docs/msvc/` sa `-Kompajler msvc`). Pokreće se iz PowerShella otvorenog kao administrator:
 
 ```powershell
 cd C:\dev\radix-hash-join

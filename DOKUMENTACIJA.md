@@ -1,6 +1,6 @@
-# Hash join: šest verzija
+# Hash join: sedam verzija
 
-Kratak pregled šest implementacija hash joina `R ⋈ S` po ključu (`R.key = S.key`), sa ključnim razlikama, rezultatima mjerenja, [profiliranjem u VTune-u](#profiliranje-u-vtune-u), [poređenjem sa DuckDB-om](#poređenje-sa-duckdb-om) i [poređenjem sa Balkesenovim radix joinom](#poređenje-sa-balkesenovim-radix-joinom-eth-zürich). Uputstvo za pokretanje je u [README.md](README.md).
+Kratak pregled sedam implementacija hash joina `R ⋈ S` po ključu (`R.key = S.key`), sa ključnim razlikama, rezultatima mjerenja, [profiliranjem u VTune-u](#profiliranje-u-vtune-u), [poređenjem sa DuckDB-om](#poređenje-sa-duckdb-om) i [poređenjem sa Balkesenovim radix joinom](#poređenje-sa-balkesenovim-radix-joinom-eth-zürich). Uputstvo za pokretanje je u [README.md](README.md).
 
 ## Zadatak
 
@@ -13,7 +13,7 @@ Hash join ima dvije faze:
 - **build:** od R napravi hash tabelu;
 - **probe:** za svaki red iz S potraži ključ u tabeli.
 
-## Šest verzija ukratko
+## Sedam verzija ukratko
 
 | | Particionisanje | Raspored bucketa | Broj tabela |
 |---|---|---|---|
@@ -23,10 +23,11 @@ Hash join ima dvije faze:
 | **4. radix CSR** | da, 2^B particija | uzastopan komad jednog niza (`CsrTabela`) | jedna, ponovo korištena |
 | **5. radix lanac pool** | da, u bafere zauzete unaprijed | lanac kroz nizove indeksa (`LanacTabela`) | jedna, ponovo korištena |
 | **6. radix lanac opt** | da, u bafere zauzete unaprijed, preko write-combining bafera | lanac kroz nizove indeksa | jedna, zauzeta za najveću particiju |
+| **7. radix lanac unroll** | da, u bafere zauzete unaprijed, sa unrollingom po 4 reda | lanac kroz nizove indeksa (`LanacTabela`) | jedna, ponovo korištena |
 
-Naziv svake verzije je način joina + raspored hash tabele. Verzije 2–4 imaju isto particionisanje i razlikuju se samo po tome kako su redovi jednog bucketa smješteni u memoriji. Verzija 5 je verzija 3 kojoj se mijenja samo memorija za particije. Verzija 6 je verzija 5 sa optimizacijama particionisanja koje je predložila VTune analiza. Svaka sljedeća verzija mijenja jednu stvar, pa se u mjerenju vidi efekat svake promjene posebno.
+Naziv svake verzije je način joina + raspored hash tabele. Verzije 2–4 imaju isto particionisanje i razlikuju se samo po tome kako su redovi jednog bucketa smješteni u memoriji. Verzija 5 je verzija 3 kojoj se mijenja samo memorija za particije. Verzije 6 i 7 su verzija 5 sa dvije različite optimizacije particionisanja, nastale na osnovu VTune analize. Svaka sljedeća verzija mijenja jednu stvar, pa se u mjerenju vidi efekat svake promjene posebno.
 
-Verzije 1–5 mjeri [`main.cpp`](main.cpp) (tabele u [Rezultatima](#rezultati)). Verzija 6 postoji samo u programima za VTune ([`vtune_main.cpp`](vtune_main.cpp)), pa su njeni rezultati u sekcijama [6. Radix lanac opt](#6-radix-lanac-opt-write-combining-baferi) i [Profiliranje u VTune-u](#profiliranje-u-vtune-u).
+Verzije 1–5 mjeri [`main.cpp`](main.cpp) (tabele u [Rezultatima](#rezultati)). Verzije 6 i 7 postoje samo u programima za VTune ([`vtune_main.cpp`](vtune_main.cpp)), pa su njihovi rezultati u sekcijama [6. Radix lanac opt](#6-radix-lanac-opt-write-combining-baferi), [7. Radix lanac unroll](#7-radix-lanac-unroll-particionisanje-sa-unrollingom-po-4-reda) i [Profiliranje u VTune-u](#profiliranje-u-vtune-u).
 
 ## 1. Naivni hash join
 
@@ -158,18 +159,57 @@ Verzija 6 mijenja tri stvari u odnosu na verziju 5:
 
 VTune pokazuje i zašto (v5 → v6): Store Bound pada sa 19,6% na 6,4%, ali Bad Speculation raste sa 0% na 18% (provjera „je li bafer pun” je nepredvidiv skok za svaki red), L1 Bound sa 6,8% na 17,4% (bafer se čita odmah nakon upisa, pa store forwarding ne uspijeva), a broj instrukcija po redu sa 37,6 na 44,7. CPI je bolji (0,478 → 0,425), ali program je sporiji, jer radi više posla. Manji broj zastoja nije isto što i brži program.
 
+## 7. Radix lanac unroll (particionisanje sa unrollingom po 4 reda)
+
+Fajl: [`radix_join.hpp`](radix_join.hpp) (`particionisi_u4`). Postoji samo kao VTune program `v7_radix_lanac_unroll.exe`. Verzija 5 ostaje nepromijenjena, pa se mogu porediti.
+
+VTune (Microarchitecture Exploration, verzija 5, posebno pokretanje) pokazuje da `particionisi_u` uzima ~70% vremena, uz CPI 0,85, Back-End Bound 66%, Memory Bound 44% i L1 Bound 17%. Procesor uglavnom čeka. Petlja particionisanja ima dug lanac zavisnosti: učitaj red → izračunaj particiju → učitaj brojač → povećaj ga → upiši. Kad dva uzastopna reda idu u istu particiju, drugi mora čekati da se prvi brojač upiše i ponovo pročita.
+
+**Ideja: dati procesoru više nezavisnog posla po iteraciji.** Verzija 7 je verzija 5 sa *loop unrollingom* (petlja obrađuje 4 reda po iteraciji umjesto jednog) u obje petlje particionisanja:
+
+1. **Histogram u 4 odvojena niza brojača** (`h0..h3`). Red `i` broji u `h0`, red `i+1` u `h1` itd., pa uzastopni redovi nikad ne čekaju jedan drugog na istom brojaču. Na kraju se 4 niza saberu u prefiksnom zbiru.
+2. **Raspodjela u dva koraka po iteraciji:** prvo se učitaju 4 reda i izračunaju 4 particije (nezavisan posao, koji procesor može raditi istovremeno), pa tek onda idu 4 upisa.
+
+Izlaz je bajt po bajt isti kao kod `particionisi_u`. To provjerava [`test_unroll.cpp`](test_unroll.cpp) (`memcmp` na `redovi` i `pocetak`, 11 veličina ulaza, uključujući one koje nisu djeljive sa 4, i B = 0–14: 165 od 165 testova isto). Obje funkcije su `noinline` (makro `RJ_NOINLINE`), pa ih VTune prikazuje kao posebne funkcije. Za verziju 5 se time vrijeme nije promijenilo (prije 83–87 ms, poslije 80–85 ms po joinu, B = 8).
+
+**Rezultat na ovom računaru: dobitak je mali i zavisi od B.** GCC 16.2 (-O2), i7-11800H, Windows, R = 1 M, S = 10 M.
+
+Cijeli join (`vtune_main`, 3 s po pokretanju, 3 naizmjenična pokretanja, ms po joinu):
+
+| B | v5 radix lanac pool | v7 radix lanac unroll |
+|---|---|---|
+| 8 | 85,0 / 81,9 / 80,5 | 85,3 / 81,5 / 89,3 |
+| 6 | 69,1 / 67,9 / 68,0 | 67,6 / 67,0 / 65,5 |
+
+Samo particionisanje S (10 M redova), minimum od 30 ponavljanja, dva pokretanja:
+
+| B | `particionisi_u` (v5) | `particionisi_u4` (v7) | v7 / v5 |
+|---|---|---|---|
+| 4 | 25,2–25,5 ms | 29,0–29,7 ms | 1,14–1,18 (sporije) |
+| 6 | 25,7–26,7 ms | 24,5–25,0 ms | 0,94–0,95 |
+| 8 | 42,1–42,2 ms | 40,7–40,8 ms | 0,97 |
+| 10 | 49,4–49,7 ms | 48,4–49,2 ms | 0,97–1,00 |
+| 12 | 81,3–82,5 ms | 81,9–85,2 ms | 0,99–1,05 |
+
+- Pri B = 6–8 je particionisanje 3–6% brže. U cijelom joinu je to 1–2 ms od 65–85 ms, što je manje od razlike između dva pokretanja istog programa, pa se u ukupnom vremenu ne vidi.
+- Pri B = 4 je unrolling 14–18% sporiji. Sa 16 particija je histogram mali i ionako u L1. Četiri niza brojača ne donose ništa, a dodatno sabiranje i duža petlja koštaju.
+- Pri B ≥ 10 nema efekta. Tada dominiraju promašaji DTLB-a pri upisu (vidi [verziju 6](#6-radix-lanac-opt-write-combining-baferi)), a unrolling ih ne smanjuje.
+- Na Xeon serveru je unrolling ubrzao raspodjelu ~20% pri B = 8, a pri B = 4 ju je takođe usporio. Smjer je isti, ali je na ovom procesoru dobitak mnogo manji. Moguće objašnjenje (nije provjereno VTune-om za v7): izvršavanje van redoslijeda na ovom procesoru i bez unrollinga preklopi dobar dio nezavisnih iteracija.
+
+Sva vremena u ovoj sekciji su iz jedne sesije. U njoj je računar bio ~1,8× sporiji nego pri mjerenjima u [Profiliranju u VTune-u](#profiliranje-u-vtune-u) (v5 pri B = 8: ~82 prema 45,4 ms), vjerovatno zbog drugog režima napajanja. Zato treba gledati omjer v7 / v5, ne apsolutna vremena.
+
 ## Pregled slabosti po verzijama
 
-| Slabost | naivni | radix čvorovi | radix lanac | radix CSR | radix lanac pool | radix lanac opt |
-|---|---|---|---|---|---|---|
-| [1] čvorovi sa `new` | ima | ima | – | – | – | – |
-| [2] kopija reda + pokazivač | ima | ima | – | djelimično (kopija, bez pokazivača) | – | – |
-| [3] `%` umjesto `&` | ima | ima | – | – | – | – |
-| [4] broj bucketa = n | ima | ima | ima | ima | ima | ima |
-| [5] obilazak lanca | ima | ima | ima | – | ima | ima |
-| [6] nova tabela po particiji | (jedna tabela) | ima | – | – | – | – |
-| nova memorija za particije u svakom pokretanju | (nema particija) | ima | ima | ima | – | – |
-| upis na 2^B stranica pri particionisanju (DTLB) | (nema particija) | ima | ima | ima | ima | – |
+| Slabost | naivni | radix čvorovi | radix lanac | radix CSR | radix lanac pool | radix lanac opt | radix lanac unroll |
+|---|---|---|---|---|---|---|---|
+| [1] čvorovi sa `new` | ima | ima | – | – | – | – | – |
+| [2] kopija reda + pokazivač | ima | ima | – | djelimično (kopija, bez pokazivača) | – | – | – |
+| [3] `%` umjesto `&` | ima | ima | – | – | – | – | – |
+| [4] broj bucketa = n | ima | ima | ima | ima | ima | ima | ima |
+| [5] obilazak lanca | ima | ima | ima | – | ima | ima | ima |
+| [6] nova tabela po particiji | (jedna tabela) | ima | – | – | – | – | – |
+| nova memorija za particije u svakom pokretanju | (nema particija) | ima | ima | ima | – | – | – |
+| upis na 2^B stranica pri particionisanju (DTLB) | (nema particija) | ima | ima | ima | ima | – | ima |
 
 ## Rezultati
 
@@ -200,6 +240,8 @@ Mašina je između pokretanja programa dosta varirala (naivni 1 M: od ~160 do ~3
 ## Profiliranje u VTune-u
 
 Svaka verzija se prevodi u svoj program (`v1_naivni.exe` … `v6_radix_lanac_opt.exe`, iz [`vtune_main.cpp`](vtune_main.cpp)), koji 3 s ponavlja samo svoj join. Generisanje podataka je isključeno ITT pauzom, pa VTune mjeri samo join. Analiza je Microarchitecture Exploration, GCC 16.2 (-O2), i7-11800H (Tiger Lake H), R = 1 M, S = 10 M, B = 8.
+
+Verzija 7 (`v7_radix_lanac_unroll.exe`) je dodana nakon ovog profiliranja i još nema VTune rezultat u tabeli. `vtune_sve.ps1` je uključuje, pa će se pojaviti nakon sljedećeg pokretanja.
 
 - Sažeci: [`docs/gcc/`](docs/gcc/) (`v1_naivni_summary.txt` … `v6_radix_lanac_opt_summary.txt`)
 - Screenshotovi: [`docs/v1.png`](docs/v1.png) … [`docs/v6.png`](docs/v6.png)
@@ -299,3 +341,4 @@ Write-combining (`--enable-swwc-part`) i prefetch su u njegovom kodu po zadanom 
 7. **Industrijska baza potvrđuje problem.** DuckDB sa jednom niti je na 1 M malo brži od našeg najboljeg joina, ali na 4 M, kad mu hash tabela ne stane u keš, uspori ~17× i postaje ~7,5× sporiji od radix lanca. I sa 8 niti je na 4 M sporiji od našeg radix lanca sa jednom niti.
 8. **Uklanjanje uskog grla koje pokaže profiler ne znači automatski ubrzanje.** Verzija 6 spušta Store Bound sa 20% na 6%, ali dodaje pogrešno predviđene skokove i ~19% više instrukcija, pa je ~5% sporija od verzije 5. Write-combining se isplati tek od B ≈ 11. Brzinu treba mjeriti u vremenu po joinu, a VTune metrike služe da objasne zašto je neka verzija brža.
 9. **Akademska referenca je blizu.** Balkesenov radix join (ETH Zürich) je sa jednom niti ~10% brži od naše verzije 5. Algoritam je isti, a razlika je u sitnim stvarima (hash bez množenja, bez checksum-a).
+10. **Efekat mikrooptimizacije zavisi od procesora i od B.** Unrolling particionisanja po 4 reda (verzija 7) je na Xeon serveru ubrzao raspodjelu ~20% pri B = 8. Na i7-11800H particionisanje ubrzava samo 3–6% pri B = 6–8, a pri B = 4 ga usporava 14–18%. U ukupnom vremenu joina se razlika ne vidi.
