@@ -155,7 +155,7 @@ Verzija 6 mijenja tri stvari u odnosu na verziju 5:
 
 - Join po particijama je 3–5% brži za B = 6–10.
 - Particionisanje sa write-combining baferima je brže tek od B ≈ 11. Tada ima 2048 ili više particija, više nego što STLB ima ulaza, pa v5 promašuje i drugi nivo TLB-a. Na B = 8 su promašaji samo L1 DTLB-a, koje procesor dobrim dijelom preklopi s drugim radom.
-- Najbolji ukupni rezultat i dalje ima verzija 5 sa B = 8 (45,4 prema 48,1 ms po joinu).
+- Verzija 5 je i dalje brža od verzije 6 sa B = 8 (45,4 prema 48,1 ms po joinu). Kasnije je [verzija 7](#7-radix-lanac-unroll-particionisanje-sa-unrollingom-po-4-reda) postala najbrža.
 
 VTune pokazuje i zašto (v5 → v6): Store Bound pada sa 19,6% na 6,4%, ali Bad Speculation raste sa 0% na 18% (provjera „je li bafer pun” je nepredvidiv skok za svaki red), L1 Bound sa 6,8% na 17,4% (bafer se čita odmah nakon upisa, pa store forwarding ne uspijeva), a broj instrukcija po redu sa 37,6 na 44,7. CPI je bolji (0,478 → 0,425), ali program je sporiji, jer radi više posla. Manji broj zastoja nije isto što i brži program.
 
@@ -170,18 +170,29 @@ VTune (Microarchitecture Exploration, verzija 5, posebno pokretanje) pokazuje da
 1. **Histogram u 4 odvojena niza brojača** (`h0..h3`). Red `i` broji u `h0`, red `i+1` u `h1` itd., pa uzastopni redovi nikad ne čekaju jedan drugog na istom brojaču. Na kraju se 4 niza saberu u prefiksnom zbiru.
 2. **Raspodjela u dva koraka po iteraciji:** prvo se učitaju 4 reda i izračunaju 4 particije (nezavisan posao, koji procesor može raditi istovremeno), pa tek onda idu 4 upisa.
 
-Izlaz je bajt po bajt isti kao kod `particionisi_u`. To provjerava [`test_unroll.cpp`](test_unroll.cpp) (`memcmp` na `redovi` i `pocetak`, 11 veličina ulaza, uključujući one koje nisu djeljive sa 4, i B = 0–14: 165 od 165 testova isto). Obje funkcije su `noinline` (makro `RJ_NOINLINE`), pa ih VTune prikazuje kao posebne funkcije. Za verziju 5 se time vrijeme nije promijenilo (prije 83–87 ms, poslije 80–85 ms po joinu, B = 8).
+Izlaz je bajt po bajt isti kao kod `particionisi_u`. To provjerava [`test_unroll.cpp`](test_unroll.cpp) (`memcmp` na `redovi` i `pocetak`, 11 veličina ulaza, uključujući one koje nisu djeljive sa 4, i B = 0–14: 165 od 165 testova isto). Obje funkcije su `noinline` (makro `RJ_NOINLINE`), pa ih VTune prikazuje kao posebne funkcije. Za verziju 5 se time vrijeme nije promijenilo (prije 83–87 ms, poslije 80–85 ms po joinu, B = 8, oba mjerenja na bateriji).
 
-**Rezultat na ovom računaru: dobitak je mali i zavisi od B.** GCC 16.2 (-O2), i7-11800H, Windows, R = 1 M, S = 10 M.
+**Rezultat na ovom računaru: v7 je 2–4% brža, sa oba kompajlera.** i7-11800H, Windows, R = 1 M, S = 10 M. Vremena su iz programa `vtune_main` (3 s po pokretanju, ms po joinu).
 
-Cijeli join (`vtune_main`, 3 s po pokretanju, 3 naizmjenična pokretanja, ms po joinu):
+Na struji, režim Best performance, medijana 5 naizmjeničnih pokretanja, B = 8 (svih 7 verzija su u [Profiliranju u VTune-u](#profiliranje-u-vtune-u)):
 
-| B | v5 radix lanac pool | v7 radix lanac unroll |
-|---|---|---|
-| 8 | 85,0 / 81,9 / 80,5 | 85,3 / 81,5 / 89,3 |
-| 6 | 69,1 / 67,9 / 68,0 | 67,6 / 67,0 / 65,5 |
+| kompajler | v5 radix lanac pool | v7 radix lanac unroll | v7 / v5 |
+|---|---|---|---|
+| GCC 16.2 -O2 | 47,3 ms (46,7–48,8) | 46,4 ms (46,0–47,9) | 0,98 |
+| MSVC 19.44 /O2 | 48,9 ms (47,8–50,2) | 47,4 ms (47,1–49,3) | 0,97 |
 
-Samo particionisanje S (10 M redova), minimum od 30 ponavljanja, dva pokretanja:
+Razlika od 1–2 ms je reda veličine šuma jednog pokretanja (2–3 ms), pa je potvrđena sa 30 naizmjeničnih krugova. Oni su mjereni na bateriji, pa su sva vremena ~1,7× veća, ali omjer v7 / v5 važi:
+
+| | v5, medijana | v7, medijana | v7 / v5 | v7 brža u |
+|---|---|---|---|---|
+| GCC, B = 8 | 77,4 ms | 75,5 ms | 0,976 | 24 od 30 krugova |
+| GCC, B = 6 | 63,4 ms | 60,7 ms | 0,957 | 26 od 30 |
+| MSVC, B = 8 | 81,2 ms | 79,2 ms | 0,975 | 25 od 30 |
+| MSVC, B = 6 | 65,8 ms | 63,0 ms | 0,957 | 26 od 30 |
+
+Da je razlika slučajna, v7 ne bi bila brža u 24–26 od 30 krugova (vjerovatnoća za to je ispod 0,1%). Prva 3 pokretanja, bez ponavljanja, nisu pokazala razliku: šum je bio veći od nje.
+
+Samo particionisanje S (10 M redova), GCC, minimum od 30 ponavljanja, dva pokretanja (na bateriji, pa vrijede omjeri):
 
 | B | `particionisi_u` (v5) | `particionisi_u4` (v7) | v7 / v5 |
 |---|---|---|---|
@@ -191,12 +202,26 @@ Samo particionisanje S (10 M redova), minimum od 30 ponavljanja, dva pokretanja:
 | 10 | 49,4–49,7 ms | 48,4–49,2 ms | 0,97–1,00 |
 | 12 | 81,3–82,5 ms | 81,9–85,2 ms | 0,99–1,05 |
 
-- Pri B = 6–8 je particionisanje 3–6% brže. U cijelom joinu je to 1–2 ms od 65–85 ms, što je manje od razlike između dva pokretanja istog programa, pa se u ukupnom vremenu ne vidi.
+- Pri B = 6–8 je particionisanje 3–6% brže. Particionisanje je ~60–70% joina, pa je ukupno ~2–4%, kao gore.
 - Pri B = 4 je unrolling 14–18% sporiji. Sa 16 particija je histogram mali i ionako u L1. Četiri niza brojača ne donose ništa, a dodatno sabiranje i duža petlja koštaju.
 - Pri B ≥ 10 nema efekta. Tada dominiraju promašaji DTLB-a pri upisu (vidi [verziju 6](#6-radix-lanac-opt-write-combining-baferi)), a unrolling ih ne smanjuje.
-- Na Xeon serveru je unrolling ubrzao raspodjelu ~20% pri B = 8, a pri B = 4 ju je takođe usporio. Smjer je isti, ali je na ovom procesoru dobitak mnogo manji. Moguće objašnjenje (nije provjereno VTune-om za v7): izvršavanje van redoslijeda na ovom procesoru i bez unrollinga preklopi dobar dio nezavisnih iteracija.
+- Na Xeon serveru je unrolling ubrzao raspodjelu ~20% pri B = 8, a pri B = 4 ju je takođe usporio. Smjer je isti, ali je na ovom procesoru dobitak mnogo manji.
 
-Sva vremena u ovoj sekciji su iz jedne sesije. U njoj je računar bio ~1,8× sporiji nego pri mjerenjima u [Profiliranju u VTune-u](#profiliranje-u-vtune-u) (v5 pri B = 8: ~82 prema 45,4 ms), vjerovatno zbog drugog režima napajanja. Zato treba gledati omjer v7 / v5, ne apsolutna vremena.
+**Šta pokazuje VTune (v5 → v7, B = 8):**
+
+| | GCC v5 | GCC v7 | MSVC v5 | MSVC v7 |
+|---|---|---|---|---|
+| instrukcije po redu | 37,6 | 36,7 | 47,8 | 41,4 |
+| CPI | 0,478 | 0,548 | 0,423 | 0,489 |
+| L1 Latency Dependency | 22,8% | 15,0% | 22,0% | 21,7% |
+| Core Bound | 24,9% | 21,6% | 19,7% | 20,5% |
+| Store Bound | 19,6% | 28,8% | 27,7% | 28,6% |
+| DTLB Store Overhead | 30,8% | 35,7% | 43,6% | 40,4% |
+
+- **Kod GCC-a unrolling pogađa ono što je trebao.** Zastoji zbog čekanja na prethodni rezultat iz L1 (L1 Latency Dependency) padaju sa 22,8 na 15,0%: to je lanac "učitaj brojač → povećaj → upiši". Usko grlo se pomjera na upise: Store Bound raste sa 19,6 na 28,8%, jer procesor brže stiže do upisa, a oni i dalje idu na 256 stranica (DTLB). To je problem koji je rješavala [verzija 6](#6-radix-lanac-opt-write-combining-baferi), a unrolling ga ne mijenja.
+- **Kod MSVC-a je dobitak u broju instrukcija** (−13% po redu). Zastoji ostaju skoro isti.
+- **CPI je kod v7 lošiji, a program je brži**, jer izvršava manje instrukcija. Isti zaključak kao kod v6, samo u suprotnom smjeru.
+- Heavy Operations su se u pojedinačnim pokretanjima kretale od 0 do 23% (i za v5), pa ta metrika ovdje nije pouzdana i nije uzeta u obzir.
 
 ## Pregled slabosti po verzijama
 
@@ -239,13 +264,13 @@ Mašina je između pokretanja programa dosta varirala (naivni 1 M: od ~160 do ~3
 
 ## Profiliranje u VTune-u
 
-Svaka verzija se prevodi u svoj program (`v1_naivni.exe` … `v6_radix_lanac_opt.exe`, iz [`vtune_main.cpp`](vtune_main.cpp)), koji 3 s ponavlja samo svoj join. Generisanje podataka je isključeno ITT pauzom, pa VTune mjeri samo join. Analiza je Microarchitecture Exploration, GCC 16.2 (-O2), i7-11800H (Tiger Lake H), R = 1 M, S = 10 M, B = 8.
+Svaka verzija se prevodi u svoj program (`v1_naivni.exe` … `v7_radix_lanac_unroll.exe`, iz [`vtune_main.cpp`](vtune_main.cpp)), koji 3 s ponavlja samo svoj join. Generisanje podataka je isključeno ITT pauzom, pa VTune mjeri samo join. Analiza je Microarchitecture Exploration, i7-11800H (Tiger Lake H), R = 1 M, S = 10 M, B = 8. Profilisano je sa oba kompajlera: GCC 16.2 (-O2) i MSVC 19.44 (/O2).
 
-Verzija 7 (`v7_radix_lanac_unroll.exe`) je dodana nakon ovog profiliranja i još nema VTune rezultat u tabeli. `vtune_sve.ps1` je uključuje, pa će se pojaviti nakon sljedećeg pokretanja.
+- Sažeci: [`docs/gcc/`](docs/gcc/) i [`docs/msvc/`](docs/msvc/) (`v1_naivni_summary.txt` … `v7_radix_lanac_unroll_summary.txt`), sa CSV-om metrika u svakom folderu
+- Screenshotovi (GCC): [`docs/v1.png`](docs/v1.png) … [`docs/v6.png`](docs/v6.png)
+- Vizuelno poređenje: [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html) (otvara se dvoklikom; prekidač GCC / MSVC)
 
-- Sažeci: [`docs/gcc/`](docs/gcc/) (`v1_naivni_summary.txt` … `v6_radix_lanac_opt_summary.txt`)
-- Screenshotovi: [`docs/v1.png`](docs/v1.png) … [`docs/v6.png`](docs/v6.png)
-- Vizuelno poređenje: [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html) (otvara se dvoklikom)
+**GCC.** v1–v6 su profilisani 17. 11., a v7 8. 12.
 
 | verzija | ms po joinu | CPI | instrukcije/red | Retiring | Memory Bound | DRAM Bound | Store Bound | Bad Speculation |
 |---|---|---|---|---|---|---|---|---|
@@ -255,15 +280,41 @@ Verzija 7 (`v7_radix_lanac_unroll.exe`) je dodana nakon ovog profiliranja i još
 | v4 radix CSR | 67,1 | 0,488 | 55,3 | 35,9% | 27,8% | 1,4% | 25,7% | 9,4% |
 | v5 radix lanac pool | 45,4 | 0,478 | 37,6 | 46,2% | 38,5% | 1,1% | 19,6% | 0,0% |
 | v6 radix lanac opt | 48,1 | 0,425 | 44,7 | 45,0% | 20,5% | 1,1% | 6,4% | 18,0% |
+| v7 radix lanac unroll | 46,4* | 0,548 | 36,7 | 35,7% | 39,5% | 3,2% | 28,8% | 1,1% |
 
-Vrijeme po joinu je iz posebnog pokretanja istih programa bez VTune-a. Instrukcije po redu su Instructions Retired podijeljene brojem joinova i brojem redova (11 M), pa su približne (±5%). Retiring, Bad Speculation i Memory Bound su % pipeline slotova, a DRAM i Store Bound % ciklusa.
+\* Vrijeme za v7 je iz mjerenja od 8. 12. (tabela ispod). U tom mjerenju je v5 imala 47,3 ms, pa v7 treba porediti s tim brojem, a ne sa 45,4.
+
+**MSVC.** Svih 7 verzija je profilisano 8. 12., na struji, u režimu Best performance.
+
+| verzija | ms po joinu | CPI | instrukcije/red | Retiring | Memory Bound | DRAM Bound | Store Bound | Bad Speculation |
+|---|---|---|---|---|---|---|---|---|
+| v1 naivni | 268,8 | 1,414 | 84,9 | 14,5% | 67,8% | 69,0% | 0,3% | 1,5% |
+| v2 radix čvorovi | 109,4 | 0,433 | 106,8 | 50,4% | 18,7% | 2,0% | 14,0% | 0,0% |
+| v3 radix lanac | 62,8 | 0,503 | 51,9 | 39,2% | 31,6% | 2,3% | 23,6% | 0,6% |
+| v4 radix CSR | 68,1 | 0,514 | 55,5 | 43,2% | 34,6% | 2,2% | 23,8% | 0,0% |
+| v5 radix lanac pool | 48,9 | 0,423 | 47,8 | 46,4% | 29,4% | 2,1% | 27,7% | 0,0% |
+| v6 radix lanac opt | 50,5 | 0,422 | 50,6 | 43,8% | 21,0% | 1,5% | 1,0% | 18,7% |
+| v7 radix lanac unroll | 47,4 | 0,489 | 41,4 | 42,1% | 33,0% | 2,8% | 28,6% | 1,3% |
+
+**Vrijeme po joinu, GCC prema MSVC**, oba izmjerena 8. 12. u istoj sesiji: medijana 5 naizmjeničnih pokretanja po 3 s, bez VTune-a, na struji ([`docs/vrijeme_gcc_msvc_tigerlake.csv`](docs/vrijeme_gcc_msvc_tigerlake.csv), sva pokretanja u [`docs/vrijeme_gcc_msvc_sirovo.csv`](docs/vrijeme_gcc_msvc_sirovo.csv)):
+
+| | v1 | v2 | v3 | v4 | v5 | v6 | v7 |
+|---|---|---|---|---|---|---|---|
+| GCC | 263,0 | 109,7 | 65,8 | 69,6 | 47,3 | 49,6 | **46,4** |
+| MSVC | 268,8 | 109,4 | 62,8 | 68,1 | 48,9 | 50,5 | **47,4** |
+
+Vrijeme po joinu u GCC tabeli za v1–v6 je iz posebnog pokretanja bez VTune-a od 17. 11. Instrukcije po redu su Instructions Retired podijeljene brojem joinova i brojem redova (11 M). Za MSVC i GCC v7 je broj joinova iz samog VTune pokretanja, a za GCC v1–v6 iz posebnog pokretanja, pa su ti približni (±5%) ([`docs/vtune_ponavljanja.csv`](docs/vtune_ponavljanja.csv)). Retiring, Bad Speculation i Memory Bound su % pipeline slotova, a DRAM i Store Bound % ciklusa.
+
+Prvo MSVC profiliranje je urađeno na bateriji: procesor je radio na ~1,5 GHz (5–8 milijardi ciklusa za ~3,9 s, umjesto ~13 milijardi za ~3,3 s), a naivni join je trajao 505 ms. Zato je ponovljeno na struji. Za VTune poređenja računar mora biti na struji i u istom režimu napajanja.
 
 **Šta pokazuje:**
 
 1. **Naivni čeka na RAM.** 59% ciklusa je DRAM Bound i CPI je 1,2. Sve radix verzije spuštaju DRAM Bound na ~1%, jer tabela particije stane u keš.
 2. **Kod radix verzija usko grlo postaje upis pri particionisanju.** Store Bound je 20–29%, skoro sve zbog DTLB-a (upis na 256 stranica istovremeno). To je bio razlog za verziju 6.
 3. **Radix čvorovi imaju dobar CPI (0,46), a spori su.** Izvršavaju najviše instrukcija po redu (91), zbog `new`/`delete` za svaki čvor. CPI sam po sebi ne govori koja je verzija brža.
-4. **Verzija 6 rješava DTLB, ali plaća grananjem.** Store Bound pada na 6%, ali Bad Speculation raste na 18% i instrukcija po redu ima ~19% više (vidi [verziju 6](#6-radix-lanac-opt-write-combining-baferi)).
+4. **Verzija 6 rješava DTLB, ali plaća grananjem.** Store Bound pada na 6% (MSVC: 1%), ali Bad Speculation raste na 18–19% i instrukcija po redu ima više (vidi [verziju 6](#6-radix-lanac-opt-write-combining-baferi)). Isto je sa oba kompajlera.
+5. **Verzija 7 je najbrža sa oba kompajlera.** Ima najmanje instrukcija po redu, iako joj je CPI lošiji (vidi [verziju 7](#7-radix-lanac-unroll-particionisanje-sa-unrollingom-po-4-reda)).
+6. **GCC i MSVC su skoro izjednačeni.** Razlike u vremenu su 0–5%, bez pravila: GCC je brži za v1, v5, v6 i v7, a MSVC za v3 i v4. MSVC izvršava do ~30% više instrukcija u radix verzijama (osim v4, gdje je isto) (v5: 47,8 prema 37,6 po redu), ali ima bolji CPI (0,42 prema 0,48), pa to nadoknadi. Opet: broj instrukcija i CPI se moraju gledati zajedno.
 
 CPI 0,25 je teoretski minimum za ovaj procesor (4 instrukcije po ciklusu). Za join, koji je po prirodi ograničen memorijom, CPI ~0,4–0,5 je dobar rezultat.
 
@@ -341,4 +392,5 @@ Write-combining (`--enable-swwc-part`) i prefetch su u njegovom kodu po zadanom 
 7. **Industrijska baza potvrđuje problem.** DuckDB sa jednom niti je na 1 M malo brži od našeg najboljeg joina, ali na 4 M, kad mu hash tabela ne stane u keš, uspori ~17× i postaje ~7,5× sporiji od radix lanca. I sa 8 niti je na 4 M sporiji od našeg radix lanca sa jednom niti.
 8. **Uklanjanje uskog grla koje pokaže profiler ne znači automatski ubrzanje.** Verzija 6 spušta Store Bound sa 20% na 6%, ali dodaje pogrešno predviđene skokove i ~19% više instrukcija, pa je ~5% sporija od verzije 5. Write-combining se isplati tek od B ≈ 11. Brzinu treba mjeriti u vremenu po joinu, a VTune metrike služe da objasne zašto je neka verzija brža.
 9. **Akademska referenca je blizu.** Balkesenov radix join (ETH Zürich) je sa jednom niti ~10% brži od naše verzije 5. Algoritam je isti, a razlika je u sitnim stvarima (hash bez množenja, bez checksum-a).
-10. **Efekat mikrooptimizacije zavisi od procesora i od B.** Unrolling particionisanja po 4 reda (verzija 7) je na Xeon serveru ubrzao raspodjelu ~20% pri B = 8. Na i7-11800H particionisanje ubrzava samo 3–6% pri B = 6–8, a pri B = 4 ga usporava 14–18%. U ukupnom vremenu joina se razlika ne vidi.
+10. **Efekat mikrooptimizacije zavisi od procesora i od B.** Unrolling particionisanja po 4 reda (verzija 7) je na Xeon serveru ubrzao raspodjelu ~20% pri B = 8. Na i7-11800H particionisanje ubrzava samo 3–6% pri B = 6–8, a pri B = 4 ga usporava 14–18%. Ukupno je v7 2–4% brža od v5 i najbrža je verzija sa oba kompajlera (GCC 46,4 ms, MSVC 47,4 ms). Tako mala razlika se vidi tek u ponovljenim, naizmjeničnim mjerenjima: 3 pokretanja je nisu pokazala.
+11. **Kompajler malo mijenja.** GCC i MSVC daju vremena unutar 5% za sve verzije, iako MSVC izvršava i do ~30% više instrukcija. Za mjerenja je važnije stanje računara: na bateriji je isti program bio ~1,7× sporiji.

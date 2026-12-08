@@ -31,7 +31,7 @@ Radix lanac pool ne traži novu memoriju od operativnog sistema u svakom pokreta
 
 Radix lanac opt smanjuje Store Bound (DTLB) iz VTune analize radix lanac poola sa ~20% na ~6%, ali dodaje pogrešno predviđene skokove, pa je sa B = 8 oko 5% sporija. Brža je tek od B ≈ 11. Postoji samo kao VTune program, nije u `main.cpp`. Detaljnije u [DOKUMENTACIJA.md](DOKUMENTACIJA.md#6-radix-lanac-opt-write-combining-baferi).
 
-Radix lanac unroll daje procesoru više nezavisnog posla po iteraciji particionisanja. VTune za radix lanac pool pokazuje da particionisanje uzima ~70% vremena, uz Back-End Bound 66% i Memory Bound 44%. Izlaz je identičan kao kod radix lanac poola (provjerava [`test_unroll.cpp`](test_unroll.cpp)). Na i7-11800H je particionisanje 3–6% brže pri B = 6–8, a 14–18% sporije pri B = 4. U ukupnom vremenu joina razlika je unutar šuma (B = 8: ~81–89 prema ~80–85 ms za pool; B = 6: ~65–68 prema ~68–69 ms). Postoji samo kao VTune program. Detaljnije u [DOKUMENTACIJA.md](DOKUMENTACIJA.md#7-radix-lanac-unroll-particionisanje-sa-unrollingom-po-4-reda).
+Radix lanac unroll daje procesoru više nezavisnog posla po iteraciji particionisanja. VTune za radix lanac pool pokazuje da particionisanje uzima ~70% vremena, uz Back-End Bound 66% i Memory Bound 44%. Izlaz je identičan kao kod radix lanac poola (provjerava [`test_unroll.cpp`](test_unroll.cpp)). Na i7-11800H je particionisanje 3–6% brže pri B = 6–8, a 14–18% sporije pri B = 4. Ukupno je 2–4% brža od radix lanac poola i najbrža je verzija sa oba kompajlera (B = 8: GCC 46,4 prema 47,3 ms, MSVC 47,4 prema 48,9 ms). Razlika je potvrđena u 30 naizmjeničnih krugova, gdje je bila brža u 24–26 od 30. Postoji samo kao VTune program. Detaljnije u [DOKUMENTACIJA.md](DOKUMENTACIJA.md#7-radix-lanac-unroll-particionisanje-sa-unrollingom-po-4-reda).
 
 ## Fajlovi
 
@@ -50,7 +50,7 @@ Radix lanac unroll daje procesoru više nezavisnog posla po iteraciji particioni
 | [`test_unroll.cpp`](test_unroll.cpp) | test: `particionisi_u4` (verzija 7) daje bajt po bajt isti izlaz kao `particionisi_u` (verzija 5) |
 | [`build.bat`](build.bat) / [`build_gcc.sh`](build_gcc.sh) | prevode `vtune_main.cpp` u 7 programa, MSVC-om (`bin\`) ili GCC-om (`bin\gcc\`) |
 | [`vtune_sve.ps1`](vtune_sve.ps1) | pokreće VTune analizu za svih 7 programa i snima sažetke u `docs\` |
-| [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html) | vizuelno poređenje VTune rezultata svih 6 verzija |
+| [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html) | vizuelno poređenje VTune rezultata svih 7 verzija, GCC i MSVC |
 | [`vizualizacija.html`](vizualizacija.html) | vizualizacija rasporeda tabele od čvorova i lanca |
 
 ## Pokretanje
@@ -149,9 +149,9 @@ build.bat
 
 Nastaju `bin\v1_naivni.exe`, `bin\v2_radix_cvorovi.exe`, `bin\v3_radix_lanac.exe`, `bin\v4_radix_csr.exe`, `bin\v5_radix_lanac_pool.exe`, `bin\v6_radix_lanac_opt.exe` i `bin\v7_radix_lanac_unroll.exe`.
 Verzija 6 (`radix_opt.hpp`) je radix lanac pool sa software write-combining baferima pri particionisanju i `__restrict`. Sa B = 8 smanjuje Store Bound (DTLB), ali dodaje pogrešno predviđene skokove, pa je oko 5% sporija od verzije 5. Brža je tek od B ≈ 11.
-Verzija 7 je radix lanac pool sa unrollingom particionisanja po 4 reda. Na ovom računaru je u ukupnom vremenu jednaka verziji 5 (vidi gore).
+Verzija 7 je radix lanac pool sa unrollingom particionisanja po 4 reda. Na ovom računaru je 2–4% brža od verzije 5, sa oba kompajlera (vidi gore).
 Test ispravnosti za verziju 7: `g++ -O2 -std=c++17 test_unroll.cpp -o bin/gcc/test_unroll.exe && bin/gcc/test_unroll.exe`.
-Treba Visual Studio 2022 sa "Desktop development with C++". Ako je instaliran VTune, koristi se ITT API, pa VTune mjeri samo join, bez generisanja podataka.
+Treba Visual Studio 2022 ili Build Tools 2022 sa "Desktop development with C++" (dovoljni su MSVC v143 i Windows 11 SDK). Ako je instaliran VTune, koristi se ITT API, pa VTune mjeri samo join, bez generisanja podataka.
 
 Iste verzije se mogu prevesti i GCC-om (MSYS2 UCRT64, `pacman -S mingw-w64-ucrt-x86_64-gcc`):
 
@@ -178,4 +178,9 @@ powershell -ExecutionPolicy Bypass -File .\vtune_sve.ps1 -Kompajler msvc  # MSVC
 
 Puni rezultati za VTune GUI (File → Open → Result) su u `vtune_rezultati\<kompajler>\<verzija>\`. Screenshotovi sažetaka su u `docs/v1.png` … `docs/v6.png`, a tabela i zaključci u [DOKUMENTACIJA.md](DOKUMENTACIJA.md#profiliranje-u-vtune-u).
 
-Vizuelno poređenje GCC rezultata je u [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html) (otvara se dvoklikom, bez interneta). Podaci su ugrađeni iz `docs/gcc/vtune_gcc_tigerlake.csv` (VTune metrike iz sažetaka) i `docs/gcc/vrijeme_gcc_tigerlake.csv` (vrijeme po joinu, mjereno bez VTune-a).
+Profiliranje treba raditi na struji (na bateriji procesor radi na ~1,5 GHz, pa su rezultati neuporedivi), a VTune GUI mora biti zatvoren dok se rezultati čitaju iz komandne linije (inače je baza zaključana).
+
+Vizuelno poređenje GCC i MSVC rezultata je u [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html) (otvara se dvoklikom, bez interneta; prekidač GCC / MSVC). Podaci su ugrađeni iz:
+- `docs/gcc/vtune_gcc_tigerlake.csv` i `docs/msvc/vtune_msvc_tigerlake.csv`: VTune metrike iz sažetaka
+- `docs/vtune_ponavljanja.csv`: broj joinova u svakom VTune pokretanju
+- `docs/vrijeme_gcc_msvc_tigerlake.csv`: vrijeme po joinu, mjereno bez VTune-a, oba kompajlera u istoj sesiji
