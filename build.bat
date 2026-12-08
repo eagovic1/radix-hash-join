@@ -45,6 +45,8 @@ call :prevedi 6 v6_radix_lanac_opt    || exit /b 1
 call :prevedi 7 v7_radix_lanac_unroll || exit /b 1
 rem v8 i dalje: OpenMP samo za njih, v1-v7 se prevode kao ranije
 call :prevedi 8 v8_radix_lanac_omp    /openmp || exit /b 1
+rem v9: #pragma omp simd postoji tek u /openmp:experimental (/openmp je OpenMP 2.0)
+call :prevedi 9 v9_radix_lanac_omp_simd "/openmp:experimental /DRJ_OMP_SIMD" || exit /b 1
 
 echo.
 echo Gotovo. Programi su u bin\:
@@ -58,7 +60,7 @@ exit /b 1
 :prevedi
 echo Prevodim %2.exe ...
 rem %3 = dodatne zastavice samo za tu verziju (npr. /openmp)
-cl %FLAGS% %3 %ITT_FLAGS% /DVARIJANTA=%1 vtune_main.cpp /Fo:bin\obj\%2.obj /Fd:bin\obj\%2.pdb /Fe:bin\%2.exe /link /DEBUG %ITT_LIB% > bin\obj\%2.log
+cl %FLAGS% %~3 %ITT_FLAGS% /DVARIJANTA=%1 vtune_main.cpp /Fo:bin\obj\%2.obj /Fd:bin\obj\%2.pdb /Fe:bin\%2.exe /link /DEBUG %ITT_LIB% > bin\obj\%2.log
 if errorlevel 1 goto greska_prevodjenja
 exit /b 0
 :greska_prevodjenja

@@ -13,6 +13,8 @@
 //                               (particionisi_u4 u radix_join.hpp)
 //   8 v8_radix_lanac_omp.exe  - kao 7, ali obje faze u vise niti (OpenMP, radix_omp.hpp);
 //                               broj niti: OMP_NUM_THREADS (podrazumijevano sve logicke jezgre)
+//   9 v9_radix_lanac_omp_simd.exe - kao 8, plus SIMD racunanje particija i hasha
+//                               po blokovima od 256 redova (#pragma omp simd)
 //
 // Svaki program:
 //   1) generise podatke (ne profilira se),
@@ -67,6 +69,8 @@ static const char* NAZIV = "radix lanac opt";
 static const char* NAZIV = "radix lanac unroll";
 #elif VARIJANTA == 8
 static const char* NAZIV = "radix lanac omp";
+#elif VARIJANTA == 9
+static const char* NAZIV = "radix lanac omp simd";
 #else
 #error "VARIJANTA mora biti 1..9"
 #endif
@@ -144,6 +148,10 @@ int main(int argc, char** argv) {
         particionisi_omp(R, B, Rp);
         particionisi_omp(S, B, Sp);
         rez = join_particija_lanac_omp(Rp, Sp, B);
+#elif VARIJANTA == 9
+        particionisi_omp_simd(R, B, Rp);
+        particionisi_omp_simd(S, B, Sp);
+        rez = join_particija_lanac_omp_simd(Rp, Sp, B);
 #endif
         // Rezultat se mora iskoristiti, inace ga kompajler moze izbaciti.
         if (!isti(rez, ocekivano)) { ok = false; break; }

@@ -1,18 +1,19 @@
-// Test za verziju 8 (OpenMP):
-//   1) particionisi_omp mora dati bajt po bajt isti izlaz kao particionisi_u
-//      (memcmp na redovi i pocetak), za iste velicine kao test_unroll.cpp,
-//      B = 0..14 i 1, 2, 3, 4, 8 i 16 niti. Velicine manje od broja niti
-//      znace prazne komade, i to mora raditi.
-//   2) join_particija_lanac_omp mora dati isti Rezultat kao join_particija_lanac.
+// Test za verzije 8 (OpenMP) i 9 (OpenMP + SIMD):
+//   1) particionisi_omp i particionisi_omp_simd moraju dati bajt po bajt isti izlaz
+//      kao particionisi_u (memcmp na redovi i pocetak), za iste velicine kao
+//      test_unroll.cpp, B = 0..14 i 1, 2, 3, 4, 8 i 16 niti. Velicine manje od
+//      broja niti znace prazne komade, i to mora raditi.
+//   2) join_particija_lanac_omp i join_particija_lanac_omp_simd moraju dati isti
+//      Rezultat kao join_particija_lanac.
 //
 // Sa argumentom "faze" umjesto testa mjeri posebno particionisanje (R + S) i
-// join po particijama, za 1 nit, 16 niti i sekvencijalnu v7, R = 1 M, S = 10 M.
+// join po particijama, za v7 (sekvencijalno), v8 i v9, R = 1 M, S = 10 M.
 //
 // Prevodjenje i pokretanje:
 //   GCC (MSYS2 UCRT64):
 //     g++ -O2 -std=c++17 -fopenmp -static test_omp.cpp -o bin/gcc/test_omp.exe && bin/gcc/test_omp.exe
-//   MSVC (x64 Native Tools Command Prompt):
-//     cl /nologo /O2 /EHsc /std:c++17 /openmp test_omp.cpp /Fo:bin\obj\ /Fe:bin\test_omp.exe && bin\test_omp.exe
+//   MSVC (x64 Native Tools Command Prompt; /openmp:experimental zbog omp simd):
+//     cl /nologo /O2 /EHsc /std:c++17 /openmp:experimental /DRJ_OMP_SIMD test_omp.cpp /Fo:bin\obj\ /Fe:bin\test_omp.exe && bin\test_omp.exe
 
 #include "radix_omp.hpp"
 
@@ -42,11 +43,16 @@ static int test() {
             particionisi_u(S, B, ocek);
             for (int t : niti) {
                 omp_set_num_threads(t);
-                Particije p;
-                particionisi_omp(S, B, p);
-                ++testova;
-                if (!iste_particije(ocek, p)) {
-                    std::printf("RAZLIKA u particijama: n = %zu, B = %d, niti = %d\n", n, B, t);
+                Particije p8, p9;
+                particionisi_omp(S, B, p8);
+                particionisi_omp_simd(S, B, p9);
+                testova += 2;
+                if (!iste_particije(ocek, p8)) {
+                    std::printf("RAZLIKA u particijama v8: n = %zu, B = %d, niti = %d\n", n, B, t);
+                    ++greske;
+                }
+                if (!iste_particije(ocek, p9)) {
+                    std::printf("RAZLIKA u particijama v9: n = %zu, B = %d, niti = %d\n", n, B, t);
                     ++greske;
                 }
             }
@@ -67,10 +73,15 @@ static int test() {
             const Rezultat sekv = join_particija_lanac(Rp, Sp, B);
             for (int t : niti) {
                 omp_set_num_threads(t);
-                const Rezultat par = join_particija_lanac_omp(Rp, Sp, B);
-                ++testova;
-                if (!isti(par, sekv) || !isti(par, ocekivano)) {
-                    std::printf("RAZLIKA u joinu: R = %zu, S = %zu, B = %d, niti = %d\n", v[0], v[1], B, t);
+                const Rezultat r8 = join_particija_lanac_omp(Rp, Sp, B);
+                const Rezultat r9 = join_particija_lanac_omp_simd(Rp, Sp, B);
+                testova += 2;
+                if (!isti(r8, sekv) || !isti(r8, ocekivano)) {
+                    std::printf("RAZLIKA u joinu v8: R = %zu, S = %zu, B = %d, niti = %d\n", v[0], v[1], B, t);
+                    ++greske;
+                }
+                if (!isti(r9, sekv) || !isti(r9, ocekivano)) {
+                    std::printf("RAZLIKA u joinu v9: R = %zu, S = %zu, B = %d, niti = %d\n", v[0], v[1], B, t);
                     ++greske;
                 }
             }
@@ -117,6 +128,9 @@ static int faze() {
             const double p8 = min_ms(K, [&] { particionisi_omp(R, B, Rp); particionisi_omp(S, B, Sp); });
             const double j8 = min_ms(K, [&] { rez = join_particija_lanac_omp(Rp, Sp, B); });
             std::printf("v8,%d,%d,%.1f,%.1f\n", t, B, p8, j8);
+            const double p9 = min_ms(K, [&] { particionisi_omp_simd(R, B, Rp); particionisi_omp_simd(S, B, Sp); });
+            const double j9 = min_ms(K, [&] { rez = join_particija_lanac_omp_simd(Rp, Sp, B); });
+            std::printf("v9,%d,%d,%.1f,%.1f\n", t, B, p9, j9);
         }
     }
     return isti(rez, ocekivani_rezultat(S)) ? 0 : 1;
