@@ -1,5 +1,5 @@
 @echo off
-rem Prevodi sedam verzija hash joina u sedam .exe fajlova u bin\ (za Intel VTune).
+rem Prevodi sve verzije hash joina, svaku u svoj .exe fajl, u bin\ (za Intel VTune).
 rem Pokretanje: dvoklik ili "build.bat" iz bilo kojeg Command Prompta.
 rem Ako cl.exe nije u PATH-u, sam ucita Visual Studio okruzenje (vcvars64).
 setlocal
@@ -43,6 +43,8 @@ call :prevedi 4 v4_radix_csr          || exit /b 1
 call :prevedi 5 v5_radix_lanac_pool   || exit /b 1
 call :prevedi 6 v6_radix_lanac_opt    || exit /b 1
 call :prevedi 7 v7_radix_lanac_unroll || exit /b 1
+rem v8 i dalje: OpenMP samo za njih, v1-v7 se prevode kao ranije
+call :prevedi 8 v8_radix_lanac_omp    /openmp || exit /b 1
 
 echo.
 echo Gotovo. Programi su u bin\:
@@ -55,7 +57,8 @@ exit /b 1
 
 :prevedi
 echo Prevodim %2.exe ...
-cl %FLAGS% %ITT_FLAGS% /DVARIJANTA=%1 vtune_main.cpp /Fo:bin\obj\%2.obj /Fd:bin\obj\%2.pdb /Fe:bin\%2.exe /link /DEBUG %ITT_LIB% > bin\obj\%2.log
+rem %3 = dodatne zastavice samo za tu verziju (npr. /openmp)
+cl %FLAGS% %3 %ITT_FLAGS% /DVARIJANTA=%1 vtune_main.cpp /Fo:bin\obj\%2.obj /Fd:bin\obj\%2.pdb /Fe:bin\%2.exe /link /DEBUG %ITT_LIB% > bin\obj\%2.log
 if errorlevel 1 goto greska_prevodjenja
 exit /b 0
 :greska_prevodjenja

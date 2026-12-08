@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prevodi sedam verzija hash joina GCC-om u sedam .exe fajlova u bin/gcc/
+# Prevodi sve verzije hash joina GCC-om, svaku u svoj .exe u bin/gcc/
 # (MSVC verzije iz build.bat ostaju u bin/, pa se mogu porediti).
 #
 # Pokretanje iz terminala "MSYS2 UCRT64" (treba: pacman -S mingw-w64-ucrt-x86_64-gcc):
@@ -46,9 +46,11 @@ fi
 
 prevedi() {
     local broj=$1 ime=$2
+    shift 2
+    local dodatno=("$@")  # dodatne zastavice samo za tu verziju (npr. -fopenmp)
     echo "Prevodim $ime.exe ..."
     # -fopt-info-vec-all: izvjestaj koje petlje su vektorizovane i zasto nisu
-    if ! g++ "${FLAGS[@]}" "${ITT_FLAGS[@]}" -DVARIJANTA="$broj" vtune_main.cpp \
+    if ! g++ "${FLAGS[@]}" "${dodatno[@]}" "${ITT_FLAGS[@]}" -DVARIJANTA="$broj" vtune_main.cpp \
             -fopt-info-vec-all="$OUT/obj/$ime.vec.txt" \
             "${ITT_OBJ[@]}" "${LDFLAGS[@]}" -o "$OUT/$ime.exe" >"$OUT/obj/$ime.log" 2>&1; then
         cat "$OUT/obj/$ime.log"
@@ -64,6 +66,8 @@ prevedi 4 v4_radix_csr
 prevedi 5 v5_radix_lanac_pool
 prevedi 6 v6_radix_lanac_opt
 prevedi 7 v7_radix_lanac_unroll
+# v8 i dalje: OpenMP samo za njih, v1-v7 se prevode kao ranije
+prevedi 8 v8_radix_lanac_omp -fopenmp
 
 echo
 echo "Gotovo. Programi su u $OUT/:"

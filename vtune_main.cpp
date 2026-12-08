@@ -1,7 +1,7 @@
 // Jedna verzija hash joina po programu, za profiliranje u Intel VTune-u.
 //
-// Isti izvorni fajl se prevodi sedam puta (vidi build.bat), svaki put sa drugom
-// vrijednoscu VARIJANTA, pa nastane sedam .exe fajlova:
+// Isti izvorni fajl se prevodi vise puta (vidi build.bat), svaki put sa drugom
+// vrijednoscu VARIJANTA, pa nastane po jedan .exe fajl za svaku verziju:
 //   1 v1_naivni.exe           - jedna hash tabela od cvorova za cijelu R
 //   2 v2_radix_cvorovi.exe    - radix, bucket je lista cvorova
 //   3 v3_radix_lanac.exe      - radix, lanac kroz nizove indeksa
@@ -11,6 +11,8 @@
 //                               i __restrict (vidi radix_opt.hpp)
 //   7 v7_radix_lanac_unroll.exe - kao 5, ali particionisanje sa unrollingom po 4 reda
 //                               (particionisi_u4 u radix_join.hpp)
+//   8 v8_radix_lanac_omp.exe  - kao 7, ali obje faze u vise niti (OpenMP, radix_omp.hpp);
+//                               broj niti: OMP_NUM_THREADS (podrazumijevano sve logicke jezgre)
 //
 // Svaki program:
 //   1) generise podatke (ne profilira se),
@@ -29,6 +31,9 @@
 #include "hash_join.hpp"
 #include "radix_join.hpp"
 #include "radix_opt.hpp"
+#if VARIJANTA >= 8
+#include "radix_omp.hpp"
+#endif
 
 #include <chrono>
 #include <cstdlib>
@@ -43,7 +48,7 @@
 #endif
 
 #ifndef VARIJANTA
-#error "Prevedi sa /DVARIJANTA=1..7 (vidi build.bat)"
+#error "Prevedi sa /DVARIJANTA=1..9 (vidi build.bat)"
 #endif
 
 #if VARIJANTA == 1
@@ -60,8 +65,10 @@ static const char* NAZIV = "radix lanac pool";
 static const char* NAZIV = "radix lanac opt";
 #elif VARIJANTA == 7
 static const char* NAZIV = "radix lanac unroll";
+#elif VARIJANTA == 8
+static const char* NAZIV = "radix lanac omp";
 #else
-#error "VARIJANTA mora biti 1..7"
+#error "VARIJANTA mora biti 1..9"
 #endif
 
 int main(int argc, char** argv) {
@@ -79,16 +86,24 @@ int main(int argc, char** argv) {
 #if VARIJANTA == 1
     (void)B;  // naivni join nema particije
     std::printf("%s, R = %zu, S = %zu, cilj %.1f s\n", NAZIV, N_R, N_S, sekunde);
+#elif VARIJANTA >= 8
+    std::printf("%s, R = %zu, S = %zu, B = %d, niti = %d, cilj %.1f s\n",
+                NAZIV, N_R, N_S, B, omp_get_max_threads(), sekunde);
 #else
     std::printf("%s, R = %zu, S = %zu, B = %d, cilj %.1f s\n", NAZIV, N_R, N_S, B, sekunde);
 #endif
 
-#if VARIJANTA == 5 || VARIJANTA == 7
+#if VARIJANTA == 5 || VARIJANTA == 7 || VARIJANTA >= 8
     // Pool: baferi zauzeti jednom, izvan profilisanog dijela (resize upise nule,
     // pa su sve stranice vec mapirane).
     Particije Rp, Sp;
     Rp.redovi.resize(R.size());
     Sp.redovi.resize(S.size());
+#if VARIJANTA >= 8
+    // Zagrijavanje: OpenMP pravi niti pri prvoj paralelnoj regiji, a to se ne mjeri.
+#pragma omp parallel
+    { (void)omp_get_thread_num(); }
+#endif
 #elif VARIJANTA == 6
     // Isto kao 5: poravnati baferi za particije zauzeti i mapirani unaprijed.
     ParticijeOpt Rp, Sp;
@@ -125,6 +140,10 @@ int main(int argc, char** argv) {
         particionisi_u4(R, B, Rp);
         particionisi_u4(S, B, Sp);
         rez = join_particija_lanac(Rp, Sp, B);
+#elif VARIJANTA == 8
+        particionisi_omp(R, B, Rp);
+        particionisi_omp(S, B, Sp);
+        rez = join_particija_lanac_omp(Rp, Sp, B);
 #endif
         // Rezultat se mora iskoristiti, inace ga kompajler moze izbaciti.
         if (!isti(rez, ocekivano)) { ok = false; break; }
