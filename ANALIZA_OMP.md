@@ -12,6 +12,7 @@ bin/gcc/analiza_omp.exe takt 5         # takt procesora po broju aktivnih niti
 bin/gcc/analiza_omp.exe region 10      # cijena parallel / barrier / single
 bin/gcc/analiza_omp.exe zamke 7        # zamke iz vježbe kao namjerno lošije varijante
 bin/gcc/analiza_omp.exe raspored 21    # static / dynamic / guided (RASPORED_OMP.md)
+bash docs/analiza_omp/veliki_skupovi.sh # v5 i v5-omp-simd na većim skupovima (sekcija 5)
 ```
 
 ## Kratak odgovor
@@ -216,7 +217,52 @@ GCC-ov libgomp je na Windowsu ~70–90× sporiji od MSVC-ovog OpenMP-a. Jedan jo
 
 Sa 2 niti je GCC v5-omp u 15 krugova imao medijanu 24,9 ms, ali raspon 24,2–41,3 ms. U posebnom mjerenju sa `OMP_WAIT_POLICY` medijana je bila čak 39 ms. Isto se ranije vidjelo kod v7-omp (vidi [DOKUMENTACIJA.md](DOKUMENTACIJA.md#10-i-11-radix-lanac-pool-openmp-v5-omp-i-v5-omp-simd)). Vjerovatan uzrok je da Windows ponekad stavi obje niti na istu fizičku jezgru (hyperthreading), pa rade kao jedna. Vezivanje niti za jezgre (`OMP_PROC_BIND`, `OMP_PLACES`, primjer 15 ispisuje ta podešavanja) nije isprobano, a nisam provjerio ni da li ga libgomp i MSVC na Windowsu podržavaju. Za 8 i 16 niti problem ne postoji, jer su tada zauzete sve jezgre.
 
-## 5. Šta bi moglo dati više (nije urađeno)
+## 5. Veći skupovi podataka: da li ubrzanje raste sa veličinom posla
+
+Pitanje: ako bi join trajao mnogo duže (npr. sekunde umjesto 14 ms), da li bi ubrzanje bilo primjetnije? Fiksni troškovi OpenMP-a (regije, barrieri, ~0,5 ms kod GCC-a) bi se tada razvukli na više posla. Ali kako je pokazano u sekcijama 1–2, oni nisu uzrok slabog ubrzanja, pa se nije očekivao veći skok.
+
+Mjereni su v5 i v5-omp-simd (v11, 16 niti) na četiri veličine, od 1M/10M (88 MB ulaza) do 25M/250M (2,2 GB ulaza), za B = 8, 10 i 12 (i 13 za najveći skup). Svaki program se pokreće sa `<exe> N_R N_S B 2`, tj. ponavlja join 2 s i ispisuje prosjek. Tri naizmjenična kruga, oba kompajlera, medijana krugova. Uslovi kao gore (na struji, Best performance, Chrome zatvoren, kontrola v7 pri B = 8: 44,8–45,7 ms). Skripta: [`docs/analiza_omp/veliki_skupovi.sh`](docs/analiza_omp/veliki_skupovi.sh), podaci: [`docs/analiza_omp/veliki_skupovi.csv`](docs/analiza_omp/veliki_skupovi.csv).
+
+### 5.1 Ubrzanje v5 → v5-omp-simd (GCC / MSVC)
+
+| R / S | B = 8 | B = 10 | B = 12 | B = 13 |
+|---|---|---|---|---|
+| 1M / 10M | 3,28 / 3,38 | 3,54 / 3,89 | 4,68 / 4,88 | |
+| 4M / 40M | 3,12 / 3,29 | 3,54 / 3,73 | 4,73 / 5,01 | |
+| 10M / 100M | 3,19 / 3,28 | 3,64 / 3,77 | 4,61 / 4,90 | |
+| 25M / 250M | 3,25 / 3,37 | 3,66 / 3,88 | 4,62 / 4,81 | 4,94 / 5,16 |
+
+**Za isti B ubrzanje je skoro isto na svim veličinama.** 25 puta više podataka ne mijenja odnos: pri B = 8 ostaje 3,1–3,4×, pri B = 10 3,5–3,9×. Već najmanji skup (88 MB) je ~4× veći od L3 (24 MB), pa je i on ograničen propusnošću RAM-a. Veći skup samo duže traje, a usko grlo ostaje isto.
+
+### 5.2 Veći B: veće ubrzanje, ali zbog sporije sekvencijalne verzije
+
+Vrijeme po ulaznom redu (ns/red, GCC; MSVC je unutar ~5%):
+
+| R / S | v5, B = 8 | v5, B = 10 | v5, B = 12 | v5, B = 13 | v11, B = 8 | v11, B = 10 | v11, B = 12 | v11, B = 13 |
+|---|---|---|---|---|---|---|---|---|
+| 1M / 10M | **4,29** | 4,56 | 6,73 | | 1,31 | **1,29** | 1,44 | |
+| 4M / 40M | **4,34** | 4,77 | 6,75 | | 1,39 | **1,35** | 1,43 | |
+| 10M / 100M | **4,78** | 5,03 | 6,90 | | 1,50 | **1,38** | 1,50 | |
+| 25M / 250M | 5,86 | **5,18** | 7,17 | 9,18 | 1,80 | **1,41** | 1,55 | 1,86 |
+
+Ubrzanje 4,6–5,2× pri B = 12–13 nije dobitak paralelizacije: v5 tada uspori za ~55% (raspodjela u 4096–8192 particija promašuje TLB i keš), a v11 samo za ~10%, jer svaka nit raspoređuje samo svoj dio, a promašaji se preklapaju. Takvo ubrzanje se mjeri u odnosu na lošiju sekvencijalnu verziju, pa nije pošteno.
+
+### 5.3 Pošteno poređenje: najbolji B za svaku verziju
+
+| R / S | v5 (najbolji B) | v5-omp-simd (najbolji B) | Ubrzanje GCC | Ubrzanje MSVC |
+|---|---|---|---|---|
+| 1M / 10M | 47,2 ms (B = 8) | 14,2 ms (B = 10) | 3,3× | 3,4× |
+| 4M / 40M | 190,9 ms (B = 8) | 59,2 ms (B = 10) | 3,2× | 3,4× |
+| 10M / 100M | 526,3 ms (B = 8) | 152,1 ms (B = 10) | 3,5× | 3,6× |
+| 25M / 250M | 1425,3 ms (B = 10) | 389,1 ms (B = 10) | 3,7× | 3,9× |
+
+(vremena za GCC; ubrzanje MSVC iz MSVC vremena)
+
+Pošteno ubrzanje blago raste na najvećem skupu (~10%), i to zbog sekvencijalne verzije, a ne paralelizacije. Pri 25M i B = 8 jedna particija ima ~98 000 redova iz R. Njena `LanacTabela` (131 072 bucketa × 4 B, 98 000 × 4 B lanca, 98 000 × 8 B redova) zauzima ~1,7 MB i ne staje u L2 (1,25 MB po jezgri), pa se join pogorša u obje verzije (v5 5,86 ns/red, v11 1,80 ns/red). Kod 10M i B = 8 particija ima ~39 000 redova i tabela od ~0,7 MB staje u L2. Zato v5 na 25M sam prelazi na B = 10, a v5-omp-simd je najbolji pri B = 10 na svim veličinama.
+
+**Zaključak:** veća količina posla ne pomaže, ubrzanje ostaje 3,2–3,9× jer ga ograničava propusnost RAM-a, a ne veličina posla ili fiksni troškovi OpenMP-a. Veličina podataka mijenja samo najbolji B: particija treba ostati dovoljno mala da njena tabela stane u L2.
+
+## 6. Šta bi moglo dati više (nije urađeno)
 
 Pošto particionisanje ograničava broj prenesenih bajtova, a ne broj niti, ubrzanje može doći samo od manjeg prometa:
 
@@ -233,3 +279,4 @@ Pošto particionisanje ograničava broj prenesenih bajtova, a ne broj niti, ubrz
 4. **Gornja granica na ovom računaru je ~3,9×.** v5-omp postiže 83–87% nje.
 5. **U kodu nema zamki iz vježbe** (data race, `atomic`/`critical`, false sharing, regija u petlji, nova memorija po pozivu). Svaka od njih, izmjerena kao namjerno lošija varijanta, bila bi 1,6× do 175× sporija.
 6. Mjerljivi troškovi OpenMP-a su mali: regije i barrieri ~4% kod GCC-a (libgomp na Windowsu, ~80 µs po barrieru), a ~0% kod MSVC-a. Neravnoteža statičke podjele je ~3% sa 16 niti.
+7. **Veći skup podataka ne povećava ubrzanje.** Od 1M/10M do 25M/250M (2,2 GB) ubrzanje uz najbolji B ostaje 3,2–3,9×. Veći B daje prividno 5×, ali samo zato što je sekvencijalna verzija tada sporija. Veličina podataka mijenja samo najbolji B (sekcija 5).
