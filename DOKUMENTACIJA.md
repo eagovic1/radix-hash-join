@@ -240,6 +240,12 @@ Samo particionisanje S (10 M redova), GCC, minimum od 30 ponavljanja, dva pokret
 
 Sekcije 8–11 opisuju paralelizaciju OpenMP-om. Verzije 8 i 9 (v7-omp, v7-omp-simd) polaze od verzije 7, a verzije 10 i 11 (v5-omp, v5-omp-simd) od verzije 5. Join po particijama je u sve četiri isti, a razlikuju se samo po particionisanju.
 
+Zašto paralelizacija daje samo ~3,2–3,4× sa 16 niti, opisuju dva posebna dokumenta, zasnovana na mjerenjima programa [`analiza_omp.cpp`](analiza_omp.cpp):
+- [ANALIZA_OMP.md](ANALIZA_OMP.md): Amdahlov zakon i Karp–Flattova metrika za v5 → v5-omp, propusnost RAM-a, takt procesora i provjera koda prema zamkama iz laboratorijske vježbe 2;
+- [RASPORED_OMP.md](RASPORED_OMP.md): static, dynamic (chunk 1–32) i guided za join i particionisanje, na ravnomjernim i neravnomjernim particijama.
+
+Ukratko: serijski dio je 0,05% (Amdahl bi dao 15,9×), ali particionisanje je ograničeno propusnošću RAM-a i ne ubrzava se preko ~2,7×. Najviše što ovaj računar dopušta za ovaj algoritam je ~3,9×.
+
 ## 8. Radix lanac OpenMP (verzija 7 u više niti)
 
 Naziv u prikazu: **v7-omp**. Fajl: [`radix_omp.hpp`](radix_omp.hpp) (`particionisi_omp`, `join_particija_lanac_omp`). Postoji samo kao VTune program `v8_radix_lanac_omp.exe`. Broj niti se bira sa `OMP_NUM_THREADS`, a podrazumijevano je 16 (sve logičke jezgre i7-11800H: 8 jezgri, svaka sa 2 niti, hyperthreading).
@@ -620,3 +626,4 @@ Write-combining (`--enable-swwc-part`) i prefetch su u njegovom kodu po zadanom 
 12. **Više niti pomaže, ali ga ograničava memorija.** Paralelne verzije (OpenMP, 8–16 niti) su ~3–3,5× brže od v7 (16 niti, 15. 12.: 13,5–14,4 ms) i najbrže su u projektu. Join po particijama skalira ~6×, ali particionisanje prestaje skalirati već na 4 niti (~2,7×), jer potroši propusnost RAM-a. Hyperthreading (8 → 16 niti) ukupno ne donosi ništa.
 13. **Vektorizacija pomaže samo kad je računanje usko grlo.** Verzija 9 vektorizuje računanje particija i hasha (oba kompajlera to potvrđuju), ali nije brža: sa jednom niti je 2–25% sporija, a sa 8–16 niti jednaka v8. Vrijeme odlazi na nasumične upise i obilazak lanaca, a SIMD verzija dodaje ~14–24% instrukcija. Isto važi za v5-omp-simd prema v5-omp.
 14. **Mikrooptimizacija iz jedne niti ne mora preživjeti paralelizaciju.** Unrolling particionisanja ubrzava jednonitnu verziju 2–4% (v7 prema v5), ali u paralelnoj verziji prednost nestaje: v5-omp i v7-omp su jednako brze (30 naizmjeničnih krugova: GCC 14,0 prema 14,0 ms, MSVC 13,6 prema 13,6 ms, bez dosljednog pobjednika). Sa jednom niti particionisanje ograničava latencija, a sa 8–16 niti propusnost memorije, koju unrolling ne mijenja. Važnije je da je memorija za particije zauzeta unaprijed (pool), a to imaju obje verzije.
+15. **Paralelno ubrzanje ograničava memorija, a ne serijski kod.** Kod v5-omp se u jednoj niti izvršava samo 0,05% vremena, pa bi Amdahlov zakon dao 15,9× sa 16 niti, a izmjereno je 3,2–3,4×. Particionisanje (69% vremena) staje na ~2,7× već sa 4 niti, jer RAM daje najviše ~45–50 GB/s pri čitanju. Join po particijama skalira ~5,8×, a čisto računanje na ovom procesoru ~7,5×. U kodu nema zamki iz vježbe (atomic, false sharing, regija u petlji, nova memorija); svaka od njih bi ga usporila 1,6× do 175×. Za join je `schedule(dynamic)` najviše ~7% iza `static` kod ravnomjernih particija, a kod neravnomjernih je 2,4–5,5× brži. Detalji su u [ANALIZA_OMP.md](ANALIZA_OMP.md) i [RASPORED_OMP.md](RASPORED_OMP.md).

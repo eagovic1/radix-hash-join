@@ -8,6 +8,7 @@ Poređenje jedanaest verzija hash joina dvije tabele `R ⋈ S` po ključu (sedam
 - Pokretanje: [Linux](#linux) · [Windows](#windows) · [macOS](#macos-samo-vrijeme)
 - [Poređenje sa DuckDB-om](#poređenje-sa-duckdb-om)
 - [Profiliranje u Intel VTune-u](#profiliranje-u-intel-vtune-u-windows)
+- Analiza paralelizacije: [ANALIZA_OMP.md](ANALIZA_OMP.md) (Amdahl, propusnost RAM-a, zamke OpenMP-a) · [RASPORED_OMP.md](RASPORED_OMP.md) (static / dynamic / guided)
 
 ## Jedanaest verzija
 
@@ -67,6 +68,8 @@ v5-omp i v5-omp-simd provjeravaju da li se prednost unrollinga zadržava u više
 | [`vtune_main.cpp`](vtune_main.cpp) | jedna verzija joina po programu (`VARIJANTA` 1–11), za VTune |
 | [`test_unroll.cpp`](test_unroll.cpp) | test: `particionisi_u4` (verzija 7) daje bajt po bajt isti izlaz kao `particionisi_u` (verzija 5) |
 | [`test_omp.cpp`](test_omp.cpp) | test za verzije 8–11 (iste particije i isti rezultat za 1–16 niti); sa argumentom `faze` mjeri particionisanje i join posebno |
+| [`analiza_omp.cpp`](analiza_omp.cpp) | mjerenja za analizu paralelizacije v5-omp: faze za 1–16 niti, propusnost RAM-a, takt, cijena regija i barriera, zamke iz vježbe kao namjerno lošije varijante i poređenje rasporeda (`schedule`); podaci u `docs/analiza_omp/` |
+| [`ANALIZA_OMP.md`](ANALIZA_OMP.md) / [`RASPORED_OMP.md`](RASPORED_OMP.md) | zašto v5-omp sa 16 niti daje samo ~3,2–3,4× (Amdahl, gornje granice, zamke), i izbor rasporeda iteracija |
 | [`build.bat`](build.bat) / [`build_gcc.sh`](build_gcc.sh) | prevode `vtune_main.cpp` u 11 programa, MSVC-om (`bin\`) ili GCC-om (`bin\gcc\`); OpenMP samo za v8–v11 |
 | [`vtune_sve.ps1`](vtune_sve.ps1) | pokreće VTune analizu za svih 11 programa i snima sažetke u `docs\` |
 | [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html) | vizuelno poređenje vremena i VTune rezultata svih 11 verzija, GCC i MSVC (sekvencijalne i paralelne u odvojenim grafovima) |
@@ -172,6 +175,7 @@ Verzija 7 je radix lanac pool sa unrollingom particionisanja po 4 reda. Na ovom 
 Test ispravnosti za verziju 7: `g++ -O2 -std=c++17 test_unroll.cpp -o bin/gcc/test_unroll.exe && bin/gcc/test_unroll.exe`.
 Verzije 8–11 (v7-omp, v7-omp-simd, v5-omp, v5-omp-simd) su višenitne (OpenMP); broj niti se bira sa `OMP_NUM_THREADS` (npr. `set OMP_NUM_THREADS=8`), a podrazumijevano su sve logičke jezgre. Prevode se sa `/openmp` (v8, v10) i `/openmp:experimental /DRJ_OMP_SIMD` (v9, v11), odnosno `-fopenmp`; ostale verzije bez OpenMP-a.
 Test za verzije 8–11: `g++ -O2 -std=c++17 -fopenmp -static test_omp.cpp -o bin/gcc/test_omp.exe && bin/gcc/test_omp.exe` (sa argumentom `faze` mjeri particionisanje i join posebno).
+Analiza paralelizacije: `g++ -O2 -std=c++17 -fopenmp -static analiza_omp.cpp -o bin/gcc/analiza_omp.exe`, pa `bin/gcc/analiza_omp.exe test` i modovi `faze`, `propusnost`, `takt`, `region`, `zamke`, `raspored` i `raspored_part` (vidi [ANALIZA_OMP.md](ANALIZA_OMP.md)). MSVC: `cl /O2 /EHsc /std:c++17 /openmp analiza_omp.cpp`.
 Treba Visual Studio 2022 ili Build Tools 2022 sa "Desktop development with C++" (dovoljni su MSVC v143 i Windows 11 SDK). Ako je instaliran VTune, koristi se ITT API, pa VTune mjeri samo join, bez generisanja podataka.
 
 Iste verzije se mogu prevesti i GCC-om (MSYS2 UCRT64, `pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libgomp`; libgomp treba za v8–v11 zbog statičkog linkovanja):
