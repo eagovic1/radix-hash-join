@@ -15,7 +15,9 @@
     docs/vtune_ponavljanja.csv           (broj joinova u svakom VTune pokretanju)
     docs/vrijeme_svih_tigerlake.csv      (vrijeme po joinu bez VTune-a, svih 22 programa u istoj sesiji)
     docs/analiza_omp/sazetak.csv         (Amdahl: v5-omp po fazama za 1-16 niti, cisto racunanje i takt;
-                                          samo redovi modova faze, propusnost/racunanje i takt)
+                                          samo redovi modova faze, propusnost/racunanje i takt;
+                                          rasporedi: modovi raspored (join_*) i raspored_part, 16 niti, metrika ms)
+    docs/analiza_omp/veliki_skupovi.csv  (v5 i v5-omp-simd na vecim skupovima, svi krugovi)
   Nova mjerenja: zamijeni CSV-ove i sadrzaj <script type="text/csv"> blokova ispod.
 -->
 <style>
@@ -181,6 +183,70 @@
     </div>
   </section>
 
+  <section class="card" id="veliki">
+    <div class="pod-red">
+      <h2>Veći skupovi podataka: ubrzanje v5 → v5-omp-simd</h2>
+      <div class="seg mali" role="group" aria-label="Kompajler za veće skupove" id="veliki-seg">
+        <button type="button" data-komp="gcc" aria-pressed="true">GCC</button>
+        <button type="button" data-komp="msvc" aria-pressed="false">MSVC</button>
+      </div>
+    </div>
+    <p class="sub">Od 1M/10M (88 MB) do 25M/250M (2,2 GB) redova. <b>Za isti B ubrzanje je skoro isto na svim veličinama</b>: već najmanji skup je ~4× veći od L3, pa je i on ograničen propusnošću RAM-a. Veći B daje veće ubrzanje samo zato što sekvencijalna v5 tada uspori. Pošteno je porediti svaku verziju sa njenim najboljim B (zadnja kolona). Detalji su u <code>ANALIZA_OMP.md</code>, sekcija 5.</p>
+    <div class="grid">
+      <div class="pod">
+        <h3>Ubrzanje po veličini i broju particija (2<sup>B</sup>)</h3>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>R / S</th><th>B = 8</th><th>B = 10</th><th>B = 12</th><th>B = 13</th><th>najbolji B: v5 / omp-simd</th><th>pošteno ubrzanje</th></tr></thead>
+            <tbody id="veliki-tabela"></tbody>
+          </table>
+        </div>
+        <p class="sub">Tamnija ćelija je veće ubrzanje. Pošteno ubrzanje = najbrža v5 / najbrža v5-omp-simd za taj skup, bez obzira na B.</p>
+      </div>
+      <div class="pod">
+        <div class="pod-red">
+          <h3>Vrijeme po redu ulaza prema B</h3>
+          <div class="seg mali" role="group" aria-label="Veličina skupa" id="vel-seg">
+            <button type="button" data-vel="1000000" aria-pressed="false">1M</button>
+            <button type="button" data-vel="4000000" aria-pressed="false">4M</button>
+            <button type="button" data-vel="10000000" aria-pressed="false">10M</button>
+            <button type="button" data-vel="25000000" aria-pressed="true">25M</button>
+          </div>
+        </div>
+        <div class="keys">
+          <span class="key"><i class="sw" style="background: var(--c3)"></i>v5 (1 nit)</span>
+          <span class="key"><i class="sw" style="background: var(--c0)"></i>v5-omp-simd (16 niti)</span>
+        </div>
+        <div class="chart" id="ch-veliki"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="raspored">
+    <div class="pod-red">
+      <h2>Rasporedi iteracija: static, dynamic, guided</h2>
+      <div class="seg mali" role="group" aria-label="Skup podataka za rasporede" id="rasp-seg">
+        <button type="button" data-pod="ravnomjerni" aria-pressed="true">ravnomjerne particije</button>
+        <button type="button" data-pod="neravnomjerni" aria-pressed="false">neravnomjerne particije</button>
+      </div>
+    </div>
+    <p class="sub">16 niti, manje je bolje. Kod neravnomjernih podataka pola redova S pada u particije 0–15 (svaka ~17× veća od ostalih). Join posao particije raste sa njenom veličinom, pa <b><code>static</code> i veliki komadi daju teške particije istoj niti</b>, a <code>dynamic, 1</code> (izbor u v5-omp) ostaje brz. Particionisanje ima isti posao po redu bez obzira na ključ, pa su svi rasporedi unutar nekoliko procenata. Detalji su u <code>RASPORED_OMP.md</code>.</p>
+    <div class="keys">
+      <span class="key"><i class="sw" style="background: var(--c1)"></i>GCC</span>
+      <span class="key"><i class="sw" style="background: var(--c2)"></i>MSVC</span>
+    </div>
+    <div class="grid">
+      <div class="pod">
+        <h3>Join po particijama (256 particija)</h3>
+        <div class="chart" id="ch-rasp-join"></div>
+      </div>
+      <div class="pod">
+        <h3>Particionisanje S (10 M redova)</h3>
+        <div class="chart" id="ch-rasp-part"></div>
+      </div>
+    </div>
+  </section>
+
   <div class="bar">
     <div class="seg" role="group" aria-label="Kompajler za VTune grafikone" id="komp-seg">
       <button type="button" data-komp="gcc" aria-pressed="true">GCC</button>
@@ -239,6 +305,8 @@
       <li>Paralelne verzije su višenitne (OpenMP, 16 niti, u VTune-u i u grafikonima vremena). VTune za njih sabira Clockticks i Instructions Retired svih niti. Instrukcije po redu su zato uporedive sa v1–v7, a ciklusi po redu i CPI nisu: oni uključuju vrijeme svih 16 niti, od kojih dvije dijele jednu jezgru i sve čekaju istu memoriju.</li>
       <li>Instrukcije i ciklusi po redu dijele VTune brojače brojem joinova iz istog VTune pokretanja (<code>docs/vtune_ponavljanja.csv</code>); za GCC v1–v6 je to broj iz posebnog pokretanja bez VTune-a od 17. 11., pa su ti približni (oko ±5%).</li>
       <li>Amdahlov zakon je iz programa <code>analiza_omp.cpp</code> (15. 12., na struji): v5-omp za 1–16 niti, medijana 15 naizmjeničnih krugova (u svakom medijana 5 poziva), podaci u <code>docs/analiza_omp/sazetak.csv</code>. Serijski dio je izmjeren vremenskim oznakama u kopiji funkcije particionisanja. Granice (≈ 3,9× za cijeli join, ≈ 3,2× za particionisanje) su izračunate u <code>ANALIZA_OMP.md</code> iz GCC propusnosti RAM-a (čitanje 44,5 GB/s, kopiranje običnim upisima 22,7 GB/s), jer i particionisanje piše običnim upisima. Čisto računanje je <code>sqrt + sin</code> nad 1 M brojeva (primjer 14 iz laboratorijske vježbe 2).</li>
+      <li>Veći skupovi (15. 12., na struji): v5 i v5-omp-simd, oba kompajlera, svaka kombinacija veličine i B ponavlja join 2 s, tri naizmjenična kruga, medijana krugova. Skripta <code>docs/analiza_omp/veliki_skupovi.sh</code>, podaci <code>docs/analiza_omp/veliki_skupovi.csv</code>. Vrijeme po redu dijeli vrijeme joina sa R + S.</li>
+      <li>Rasporedi su iz <code>analiza_omp.cpp</code>, modovi <code>raspored</code> (join, 21 krug) i <code>raspored_part</code> (particionisanje, 14 krugova sa redoslijedom varijanti pomjerenim u svakom krugu), 16 niti, R = 1 M, S = 10 M, B = 8. Particionisanje po rasporedima dijeli ulaz na 256 blokova sa svojim histogramom; „ručno“ je statička podjela na 16 uzastopnih komada iz v5-omp. Podaci u <code>docs/analiza_omp/sazetak.csv</code>.</li>
       <li>Stara GCC vremena od 17. 11. su sačuvana u <code>docs/gcc/vrijeme_gcc_tigerlake.csv</code>.</li>
       <li>VTune mjeri top-down kategorije multipleksiranjem brojača, pa im zbir ne mora biti 100 %. Grafikon ih preračunava na 100 %, a tooltip pokazuje i izmjerene vrijednosti. MUX pouzdanost ispod 0,9 znači manje pouzdane metrike.</li>
     </ul>
@@ -471,6 +539,238 @@ msvc,takt,6,lanac_mnozenja,GHz_prosjek,4.3935,4.3407,4.4322
 msvc,takt,8,lanac_mnozenja,GHz_prosjek,4.2644,4.2315,4.3274
 msvc,takt,12,lanac_mnozenja,GHz_prosjek,4.2038,4.1807,4.218
 msvc,takt,16,lanac_mnozenja,GHz_prosjek,4.1414,4.1232,4.153
+</script>
+
+<script type="text/csv" id="csv-raspored">
+kompajler,faza,podaci,varijanta,ms,min,max
+gcc,join,ravnomjerni,join_static,2.2108,2.1628,2.3563
+gcc,join,ravnomjerni,join_static_1,2.3987,2.2708,2.5058
+gcc,join,ravnomjerni,join_dynamic_1,2.3634,2.1522,2.4603
+gcc,join,ravnomjerni,join_dynamic_2,2.4729,2.327,2.5576
+gcc,join,ravnomjerni,join_dynamic_4,2.5837,2.369,2.6509
+gcc,join,ravnomjerni,join_dynamic_8,2.6206,2.352,2.7121
+gcc,join,ravnomjerni,join_dynamic_16,2.6889,2.362,2.7924
+gcc,join,ravnomjerni,join_dynamic_32,5.1017,3.0796,5.2708
+gcc,join,ravnomjerni,join_guided,2.5685,2.149,2.6419
+gcc,join,ravnomjerni,join_guided_4,2.724,2.2596,2.8117
+gcc,join,neravnomjerni,join_static,8.0451,7.9898,10.7013
+gcc,join,neravnomjerni,join_static_1,2.4042,2.2822,3.6728
+gcc,join,neravnomjerni,join_dynamic_1,2.3128,2.1507,2.6096
+gcc,join,neravnomjerni,join_dynamic_2,2.4157,2.1711,2.823
+gcc,join,neravnomjerni,join_dynamic_4,3.1167,2.6786,5.0828
+gcc,join,neravnomjerni,join_dynamic_8,5.1099,4.4014,7.3009
+gcc,join,neravnomjerni,join_dynamic_16,8.6182,7.9458,9.0591
+gcc,join,neravnomjerni,join_dynamic_32,8.6872,8.4762,9.8191
+gcc,join,neravnomjerni,join_guided,7.6969,7.4144,7.8251
+gcc,join,neravnomjerni,join_guided_4,7.6703,7.389,8.0946
+msvc,join,ravnomjerni,join_static,2.3829,2.2397,3.4597
+msvc,join,ravnomjerni,join_static_1,2.5085,2.3988,2.6142
+msvc,join,ravnomjerni,join_dynamic_1,2.5499,2.5118,2.807
+msvc,join,ravnomjerni,join_dynamic_2,2.7091,2.6555,2.9088
+msvc,join,ravnomjerni,join_dynamic_4,2.8112,2.7499,3.1728
+msvc,join,ravnomjerni,join_dynamic_8,2.8574,2.8232,2.9748
+msvc,join,ravnomjerni,join_dynamic_16,2.9301,2.8926,3.2121
+msvc,join,ravnomjerni,join_dynamic_32,5.6027,5.5397,5.7703
+msvc,join,ravnomjerni,join_guided,2.88,2.8503,3.035
+msvc,join,ravnomjerni,join_guided_4,3.0725,3.0015,3.1792
+msvc,join,neravnomjerni,join_static,14.5503,14.4278,16.0453
+msvc,join,neravnomjerni,join_static_1,2.6969,2.6589,3.7116
+msvc,join,neravnomjerni,join_dynamic_1,2.6465,2.6267,3.0173
+msvc,join,neravnomjerni,join_dynamic_2,2.8063,2.7653,3.1075
+msvc,join,neravnomjerni,join_dynamic_4,4.8789,4.5202,5.7319
+msvc,join,neravnomjerni,join_dynamic_8,8.2392,8.1323,8.87
+msvc,join,neravnomjerni,join_dynamic_16,15.4171,15.2724,16.0105
+msvc,join,neravnomjerni,join_dynamic_32,16.3685,15.8758,16.8137
+msvc,join,neravnomjerni,join_guided,15.1566,14.8351,15.6498
+msvc,join,neravnomjerni,join_guided_4,15.2147,14.8356,15.6437
+gcc,part,ravnomjerni,part_static,11.1577,10.4466,12.1944
+gcc,part,ravnomjerni,part_static_1,10.6593,10.4166,11.5361
+gcc,part,ravnomjerni,part_dynamic_1,10.4197,10.2721,11.1784
+gcc,part,ravnomjerni,part_dynamic_4,10.7038,10.3612,11.316
+gcc,part,ravnomjerni,part_dynamic_16,10.7613,10.3827,11.5722
+gcc,part,ravnomjerni,part_guided,10.6166,10.3472,11.249
+gcc,part,ravnomjerni,part_rucno_v5omp,10.888,10.3831,11.9521
+gcc,part,neravnomjerni,part_static,10.4765,10.389,11.4127
+gcc,part,neravnomjerni,part_static_1,10.47,10.2837,11.1673
+gcc,part,neravnomjerni,part_dynamic_1,10.3505,10.2533,10.9127
+gcc,part,neravnomjerni,part_dynamic_4,10.5594,10.2856,11.0864
+gcc,part,neravnomjerni,part_dynamic_16,10.7123,10.3072,11.4332
+gcc,part,neravnomjerni,part_guided,10.6182,10.3192,11.6469
+gcc,part,neravnomjerni,part_rucno_v5omp,10.763,10.3335,11.3217
+msvc,part,ravnomjerni,part_static,10.5705,10.3636,11.6625
+msvc,part,ravnomjerni,part_static_1,10.6444,10.3523,12.2048
+msvc,part,ravnomjerni,part_dynamic_1,10.6924,10.1482,11.0538
+msvc,part,ravnomjerni,part_dynamic_4,10.4797,10.2368,11.1973
+msvc,part,ravnomjerni,part_dynamic_16,10.5105,10.3157,11.7251
+msvc,part,ravnomjerni,part_guided,10.5951,10.2196,11.0772
+msvc,part,ravnomjerni,part_rucno_v5omp,10.4513,10.1682,12.1377
+msvc,part,neravnomjerni,part_static,10.5137,10.2197,11.4886
+msvc,part,neravnomjerni,part_static_1,10.7107,10.3172,12.1169
+msvc,part,neravnomjerni,part_dynamic_1,10.2152,10.0694,11.587
+msvc,part,neravnomjerni,part_dynamic_4,10.5498,10.2115,10.9855
+msvc,part,neravnomjerni,part_dynamic_16,10.7226,10.2094,11.3308
+msvc,part,neravnomjerni,part_guided,10.6025,10.1724,10.8506
+msvc,part,neravnomjerni,part_rucno_v5omp,10.5502,10.0672,11.707
+</script>
+
+<script type="text/csv" id="csv-veliki">
+krug,kompajler,verzija,N_R,N_S,B,ponavljanja,ukupno_s,ms
+1,gcc,v5_radix_lanac_pool,1000000,10000000,8,43,2.03,47.2
+1,gcc,v11_radix_lanac_pool_omp_simd,1000000,10000000,8,135,2.01,14.9
+1,msvc,v5_radix_lanac_pool,1000000,10000000,8,44,2.02,46.0
+1,msvc,v11_radix_lanac_pool_omp_simd,1000000,10000000,8,149,2.01,13.5
+1,gcc,v5_radix_lanac_pool,1000000,10000000,10,40,2.00,50.1
+1,gcc,v11_radix_lanac_pool_omp_simd,1000000,10000000,10,142,2.00,14.1
+1,msvc,v5_radix_lanac_pool,1000000,10000000,10,37,2.00,54.2
+1,msvc,v11_radix_lanac_pool_omp_simd,1000000,10000000,10,149,2.01,13.5
+1,gcc,v5_radix_lanac_pool,1000000,10000000,12,27,2.02,74.9
+1,gcc,v11_radix_lanac_pool_omp_simd,1000000,10000000,12,127,2.00,15.8
+1,msvc,v5_radix_lanac_pool,1000000,10000000,12,27,2.01,74.6
+1,msvc,v11_radix_lanac_pool_omp_simd,1000000,10000000,12,132,2.01,15.2
+1,gcc,v5_radix_lanac_pool,4000000,40000000,8,11,2.09,190.3
+1,gcc,v11_radix_lanac_pool_omp_simd,4000000,40000000,8,32,2.00,62.5
+1,msvc,v5_radix_lanac_pool,4000000,40000000,8,11,2.13,194.1
+1,msvc,v11_radix_lanac_pool_omp_simd,4000000,40000000,8,34,2.01,59.1
+1,gcc,v5_radix_lanac_pool,4000000,40000000,10,10,2.10,209.7
+1,gcc,v11_radix_lanac_pool_omp_simd,4000000,40000000,10,34,2.01,59.0
+1,msvc,v5_radix_lanac_pool,4000000,40000000,10,10,2.13,213.5
+1,msvc,v11_radix_lanac_pool_omp_simd,4000000,40000000,10,35,2.01,57.5
+1,gcc,v5_radix_lanac_pool,4000000,40000000,12,7,2.10,299.4
+1,gcc,v11_radix_lanac_pool_omp_simd,4000000,40000000,12,32,2.01,62.7
+1,msvc,v5_radix_lanac_pool,4000000,40000000,12,7,2.15,306.7
+1,msvc,v11_radix_lanac_pool_omp_simd,4000000,40000000,12,33,2.05,62.2
+1,gcc,v5_radix_lanac_pool,10000000,100000000,8,4,2.06,515.9
+1,gcc,v11_radix_lanac_pool_omp_simd,10000000,100000000,8,13,2.15,165.1
+1,msvc,v5_radix_lanac_pool,10000000,100000000,8,4,2.10,524.9
+1,msvc,v11_radix_lanac_pool_omp_simd,10000000,100000000,8,13,2.17,167.0
+1,gcc,v5_radix_lanac_pool,10000000,100000000,10,4,2.21,553.4
+1,gcc,v11_radix_lanac_pool_omp_simd,10000000,100000000,10,13,2.15,165.6
+1,msvc,v5_radix_lanac_pool,10000000,100000000,10,4,2.22,555.1
+1,msvc,v11_radix_lanac_pool_omp_simd,10000000,100000000,10,14,2.06,147.4
+1,gcc,v5_radix_lanac_pool,10000000,100000000,12,3,2.29,764.4
+1,gcc,v11_radix_lanac_pool_omp_simd,10000000,100000000,12,13,2.15,165.8
+1,msvc,v5_radix_lanac_pool,10000000,100000000,12,3,2.41,803.0
+1,msvc,v11_radix_lanac_pool_omp_simd,10000000,100000000,12,13,2.06,158.3
+1,gcc,v5_radix_lanac_pool,25000000,250000000,8,3,4.86,1619.4
+1,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,8,5,2.48,496.1
+1,msvc,v5_radix_lanac_pool,25000000,250000000,8,3,4.89,1630.7
+1,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,8,5,2.42,484.0
+1,gcc,v5_radix_lanac_pool,25000000,250000000,10,3,4.30,1432.3
+1,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,10,6,2.41,402.3
+1,msvc,v5_radix_lanac_pool,25000000,250000000,10,3,4.44,1481.6
+1,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,10,6,2.31,385.5
+1,gcc,v5_radix_lanac_pool,25000000,250000000,12,3,5.91,1970.5
+1,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,12,5,2.16,431.4
+1,msvc,v5_radix_lanac_pool,25000000,250000000,12,3,6.05,2018.1
+1,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,12,5,2.06,412.4
+1,gcc,v5_radix_lanac_pool,25000000,250000000,13,3,7.60,2532.8
+1,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,13,4,2.03,508.3
+1,msvc,v5_radix_lanac_pool,25000000,250000000,13,3,7.73,2575.2
+1,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,13,4,2.00,501.0
+2,gcc,v5_radix_lanac_pool,1000000,10000000,8,43,2.01,46.8
+2,gcc,v11_radix_lanac_pool_omp_simd,1000000,10000000,8,141,2.01,14.3
+2,msvc,v5_radix_lanac_pool,1000000,10000000,8,44,2.02,46.0
+2,msvc,v11_radix_lanac_pool_omp_simd,1000000,10000000,8,148,2.01,13.6
+2,gcc,v5_radix_lanac_pool,1000000,10000000,10,40,2.01,50.2
+2,gcc,v11_radix_lanac_pool_omp_simd,1000000,10000000,10,140,2.00,14.3
+2,msvc,v5_radix_lanac_pool,1000000,10000000,10,38,2.02,53.3
+2,msvc,v11_radix_lanac_pool_omp_simd,1000000,10000000,10,146,2.01,13.8
+2,gcc,v5_radix_lanac_pool,1000000,10000000,12,28,2.07,74.0
+2,gcc,v11_radix_lanac_pool_omp_simd,1000000,10000000,12,127,2.00,15.8
+2,msvc,v5_radix_lanac_pool,1000000,10000000,12,27,2.02,74.7
+2,msvc,v11_radix_lanac_pool_omp_simd,1000000,10000000,12,131,2.00,15.3
+2,gcc,v5_radix_lanac_pool,4000000,40000000,8,11,2.10,190.9
+2,gcc,v11_radix_lanac_pool_omp_simd,4000000,40000000,8,33,2.01,61.0
+2,msvc,v5_radix_lanac_pool,4000000,40000000,8,11,2.16,196.7
+2,msvc,v11_radix_lanac_pool_omp_simd,4000000,40000000,8,33,2.03,61.5
+2,gcc,v5_radix_lanac_pool,4000000,40000000,10,10,2.17,217.3
+2,gcc,v11_radix_lanac_pool_omp_simd,4000000,40000000,10,33,2.02,61.2
+2,msvc,v5_radix_lanac_pool,4000000,40000000,10,10,2.16,216.3
+2,msvc,v11_radix_lanac_pool_omp_simd,4000000,40000000,10,35,2.06,58.7
+2,gcc,v5_radix_lanac_pool,4000000,40000000,12,7,2.07,296.1
+2,gcc,v11_radix_lanac_pool_omp_simd,4000000,40000000,12,31,2.04,65.8
+2,msvc,v5_radix_lanac_pool,4000000,40000000,12,7,2.18,311.0
+2,msvc,v11_radix_lanac_pool_omp_simd,4000000,40000000,12,33,2.03,61.4
+2,gcc,v5_radix_lanac_pool,10000000,100000000,8,4,2.11,527.4
+2,gcc,v11_radix_lanac_pool_omp_simd,10000000,100000000,8,13,2.15,165.2
+2,msvc,v5_radix_lanac_pool,10000000,100000000,8,4,2.11,526.8
+2,msvc,v11_radix_lanac_pool_omp_simd,10000000,100000000,8,13,2.08,160.1
+2,gcc,v5_radix_lanac_pool,10000000,100000000,10,4,2.20,549.4
+2,gcc,v11_radix_lanac_pool_omp_simd,10000000,100000000,10,14,2.12,151.5
+2,msvc,v5_radix_lanac_pool,10000000,100000000,10,4,2.21,553.0
+2,msvc,v11_radix_lanac_pool_omp_simd,10000000,100000000,10,14,2.05,146.2
+2,gcc,v5_radix_lanac_pool,10000000,100000000,12,3,2.28,759.1
+2,gcc,v11_radix_lanac_pool_omp_simd,10000000,100000000,12,13,2.10,161.7
+2,msvc,v5_radix_lanac_pool,10000000,100000000,12,3,2.33,775.2
+2,msvc,v11_radix_lanac_pool_omp_simd,10000000,100000000,12,13,2.06,158.4
+2,gcc,v5_radix_lanac_pool,25000000,250000000,8,3,4.83,1611.1
+2,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,8,5,2.48,496.3
+2,msvc,v5_radix_lanac_pool,25000000,250000000,8,3,4.86,1620.2
+2,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,8,5,2.43,486.1
+2,gcc,v5_radix_lanac_pool,25000000,250000000,10,3,4.28,1425.3
+2,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,10,6,2.33,388.7
+2,msvc,v5_radix_lanac_pool,25000000,250000000,10,3,4.35,1451.0
+2,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,10,6,2.24,373.8
+2,gcc,v5_radix_lanac_pool,25000000,250000000,12,3,5.89,1963.8
+2,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,12,5,2.13,426.2
+2,msvc,v5_radix_lanac_pool,25000000,250000000,12,3,5.95,1983.0
+2,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,12,5,2.06,412.0
+2,gcc,v5_radix_lanac_pool,25000000,250000000,13,3,7.57,2523.2
+2,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,13,4,2.04,510.3
+2,msvc,v5_radix_lanac_pool,25000000,250000000,13,3,7.77,2590.8
+2,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,13,5,2.50,499.0
+3,gcc,v5_radix_lanac_pool,1000000,10000000,8,43,2.03,47.3
+3,gcc,v11_radix_lanac_pool_omp_simd,1000000,10000000,8,140,2.01,14.4
+3,msvc,v5_radix_lanac_pool,1000000,10000000,8,44,2.02,45.9
+3,msvc,v11_radix_lanac_pool_omp_simd,1000000,10000000,8,147,2.00,13.6
+3,gcc,v5_radix_lanac_pool,1000000,10000000,10,40,2.05,51.2
+3,gcc,v11_radix_lanac_pool_omp_simd,1000000,10000000,10,141,2.00,14.2
+3,msvc,v5_radix_lanac_pool,1000000,10000000,10,38,2.04,53.7
+3,msvc,v11_radix_lanac_pool_omp_simd,1000000,10000000,10,146,2.01,13.8
+3,gcc,v5_radix_lanac_pool,1000000,10000000,12,28,2.04,72.9
+3,gcc,v11_radix_lanac_pool_omp_simd,1000000,10000000,12,128,2.00,15.6
+3,msvc,v5_radix_lanac_pool,1000000,10000000,12,27,2.02,74.8
+3,msvc,v11_radix_lanac_pool_omp_simd,1000000,10000000,12,130,2.01,15.5
+3,gcc,v5_radix_lanac_pool,4000000,40000000,8,11,2.19,198.9
+3,gcc,v11_radix_lanac_pool_omp_simd,4000000,40000000,8,33,2.02,61.2
+3,msvc,v5_radix_lanac_pool,4000000,40000000,8,11,2.14,194.5
+3,msvc,v11_radix_lanac_pool_omp_simd,4000000,40000000,8,35,2.06,58.9
+3,gcc,v5_radix_lanac_pool,4000000,40000000,10,10,2.09,209.2
+3,gcc,v11_radix_lanac_pool_omp_simd,4000000,40000000,10,34,2.01,59.2
+3,msvc,v5_radix_lanac_pool,4000000,40000000,10,10,2.18,217.6
+3,msvc,v11_radix_lanac_pool_omp_simd,4000000,40000000,10,35,2.03,58.0
+3,gcc,v5_radix_lanac_pool,4000000,40000000,12,7,2.08,296.8
+3,gcc,v11_radix_lanac_pool_omp_simd,4000000,40000000,12,32,2.01,62.7
+3,msvc,v5_radix_lanac_pool,4000000,40000000,12,7,2.15,307.8
+3,msvc,v11_radix_lanac_pool_omp_simd,4000000,40000000,12,33,2.03,61.4
+3,gcc,v5_radix_lanac_pool,10000000,100000000,8,4,2.11,526.3
+3,gcc,v11_radix_lanac_pool_omp_simd,10000000,100000000,8,13,2.14,164.9
+3,msvc,v5_radix_lanac_pool,10000000,100000000,8,4,2.12,529.9
+3,msvc,v11_radix_lanac_pool_omp_simd,10000000,100000000,8,13,2.09,160.7
+3,gcc,v5_radix_lanac_pool,10000000,100000000,10,4,2.23,556.6
+3,gcc,v11_radix_lanac_pool_omp_simd,10000000,100000000,10,14,2.13,152.1
+3,msvc,v5_radix_lanac_pool,10000000,100000000,10,4,2.21,553.7
+3,msvc,v11_radix_lanac_pool_omp_simd,10000000,100000000,10,14,2.06,146.8
+3,gcc,v5_radix_lanac_pool,10000000,100000000,12,3,2.25,748.9
+3,gcc,v11_radix_lanac_pool_omp_simd,10000000,100000000,12,13,2.14,164.6
+3,msvc,v5_radix_lanac_pool,10000000,100000000,12,3,2.31,770.8
+3,msvc,v11_radix_lanac_pool_omp_simd,10000000,100000000,12,13,2.06,158.2
+3,gcc,v5_radix_lanac_pool,25000000,250000000,8,3,4.82,1607.6
+3,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,8,5,2.48,496.1
+3,msvc,v5_radix_lanac_pool,25000000,250000000,8,3,4.90,1633.0
+3,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,8,5,2.41,483.0
+3,gcc,v5_radix_lanac_pool,25000000,250000000,10,3,4.26,1420.2
+3,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,10,6,2.33,389.1
+3,msvc,v5_radix_lanac_pool,25000000,250000000,10,3,4.33,1444.6
+3,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,10,6,2.24,374.1
+3,gcc,v5_radix_lanac_pool,25000000,250000000,12,3,5.95,1984.2
+3,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,12,5,2.12,423.7
+3,msvc,v5_radix_lanac_pool,25000000,250000000,12,3,5.93,1978.2
+3,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,12,5,2.04,408.3
+3,gcc,v5_radix_lanac_pool,25000000,250000000,13,3,7.54,2513.7
+3,gcc,v11_radix_lanac_pool_omp_simd,25000000,250000000,13,4,2.05,512.8
+3,msvc,v5_radix_lanac_pool,25000000,250000000,13,3,7.71,2571.5
+3,msvc,v11_radix_lanac_pool_omp_simd,25000000,250000000,13,5,2.48,495.6
 </script>
 
 <script>
@@ -795,32 +1095,34 @@ msvc,takt,16,lanac_mnozenja,GHz_prosjek,4.1414,4.1232,4.153
   postavi('am-gcc', fx(amd.gcc.redovi[6].S));
   postavi('am-msvc', fx(amd.msvc.redovi[6].S));
 
-  // Linijski grafikon: x = broj niti, y = ubrzanje. serije: {ime, boja, crta, vr(p)};
-  // granice: {ime, y} (horizontalne, tackaste). Krajevi linija i granica imaju direktne natpise.
+  // Linijski grafikon: x = broj niti (ili o.xs), y = ubrzanje (ili o.yFmt). serije: {kratko, boja, crta, vr(p)};
+  // granice: {kratko, y} (horizontalne, tackaste). Krajevi linija i granica imaju direktne natpise.
   function crtajLinije(box, o) {
     box.replaceChildren();
     const W = Math.max(260, box.clientWidth), H = 300;
     const svg = el('svg', { width: '100%', viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label }, box);
     const sveNat = o.serije.map((s) => s.kratko).concat(o.granice.map((g) => g.kratko));
-    const x0 = 34, x1 = W - measure(svg, sveNat, 't-val') - 14, yb = H - 36, yt = 8;
-    const X = (p) => x0 + (p / 16) * (x1 - x0);
+    const xs = o.xs || NITI, xMin = o.xMin ?? 0, xMax = o.xMax ?? 16, yFmt = o.yFmt || ((v) => f0.format(v) + '×');
+    const x0 = o.x0 || 34, x1 = W - measure(svg, sveNat, 't-val') - 14, yb = H - 36, yt = 8;
+    const X = (p) => x0 + ((p - xMin) / (xMax - xMin)) * (x1 - x0);
     const Y = (v) => yb - (v / o.yMax) * (yb - yt);
     for (const v of ticks(o.yMax, 4)) {
       el('line', { x1: x0, x2: x1, y1: Y(v), y2: Y(v), stroke: 'var(--grid)', 'stroke-width': 1 }, svg);
-      el('text', { class: 't-ax', x: x0 - 6, y: Y(v), dy: '0.35em', 'text-anchor': 'end' }, svg, f0.format(v) + '×');
+      el('text', { class: 't-ax', x: x0 - 6, y: Y(v), dy: '0.35em', 'text-anchor': 'end' }, svg, yFmt(v));
     }
-    for (const p of NITI) el('text', { class: 't-ax', x: X(p), y: yb + 16, 'text-anchor': 'middle' }, svg, String(p));
-    el('text', { class: 't-ax', x: x1, y: yb + 32, 'text-anchor': 'end' }, svg, 'broj niti');
+    for (const p of xs) el('text', { class: 't-ax', x: X(p), y: yb + 16, 'text-anchor': 'middle' }, svg, String(p));
+    el('text', { class: 't-ax', x: x1, y: yb + 32, 'text-anchor': 'end' }, svg, o.xNaslov || 'broj niti');
     const natpisi = [];
     for (const g of o.granice) {
       el('line', { x1: x0, x2: x1, y1: Y(g.y), y2: Y(g.y), stroke: 'var(--muted)', 'stroke-width': 2, 'stroke-dasharray': '1 4', 'stroke-linecap': 'round' }, svg);
       natpisi.push({ y: Y(g.y), t: g.kratko });
     }
     for (const s of o.serije) {
-      const d = NITI.map((p, i) => `${i ? 'L' : 'M'}${X(p)},${Y(s.vr(p))}`).join('');
+      const tacke = xs.filter((p) => isFinite(s.vr(p)));
+      const d = tacke.map((p, i) => `${i ? 'L' : 'M'}${X(p)},${Y(s.vr(p))}`).join('');
       el('path', { d, fill: 'none', stroke: s.boja, 'stroke-width': 2, 'stroke-dasharray': s.crta ? '5 3' : 'none', 'stroke-linejoin': 'round' }, svg);
-      if (!s.crta) for (const p of NITI) el('circle', { cx: X(p), cy: Y(s.vr(p)), r: 4, fill: s.boja, stroke: 'var(--panel)', 'stroke-width': 2 }, svg);
-      natpisi.push({ y: Y(s.vr(16)), t: s.kratko });
+      if (!s.crta) for (const p of tacke) el('circle', { cx: X(p), cy: Y(s.vr(p)), r: 4, fill: s.boja, stroke: 'var(--panel)', 'stroke-width': 2 }, svg);
+      natpisi.push({ y: Y(s.vr(tacke[tacke.length - 1])), t: s.kratko });
     }
     // natpisi na desnom kraju, razmaknuti najmanje 15 px
     natpisi.sort((a, b) => a.y - b.y);
@@ -836,9 +1138,9 @@ msvc,takt,16,lanac_mnozenja,GHz_prosjek,4.1414,4.1232,4.153
     const pov = el('rect', { x: x0 - 10, y: yt, width: x1 - x0 + 20, height: yb - yt, fill: 'transparent' }, svg);
     pov.addEventListener('pointermove', (ev) => {
       const b = svg.getBoundingClientRect(), mx = ((ev.clientX - b.left) / b.width) * W;
-      const p = NITI.reduce((a, q) => (Math.abs(X(q) - mx) < Math.abs(X(a) - mx) ? q : a), 1);
+      const p = xs.reduce((a, q) => (Math.abs(X(q) - mx) < Math.abs(X(a) - mx) ? q : a), xs[0]);
       hair.setAttribute('x1', X(p)); hair.setAttribute('x2', X(p)); hair.setAttribute('visibility', 'visible');
-      tip.show(ev, `${p} ${p === 1 ? 'nit' : 'niti'}`, o.tip(p));
+      tip.show(ev, o.tipNaslov ? o.tipNaslov(p) : `${p} ${p === 1 ? 'nit' : 'niti'}`, o.tip(p));
     });
     pov.addEventListener('pointerleave', () => { tip.hide(); hair.setAttribute('visibility', 'hidden'); });
   }
@@ -904,6 +1206,145 @@ msvc,takt,16,lanac_mnozenja,GHz_prosjek,4.1414,4.1232,4.153
     crtajFaze();
   }));
 
+  // ---------- Rasporedi (docs/analiza_omp/sazetak.csv, modovi raspored i raspored_part, 16 niti) ----------
+  const raspRed = document.getElementById('csv-raspored').textContent.trim().split(/\r?\n/).slice(1).map((l) => {
+    const c = l.split(',');
+    return { komp: c[0], faza: c[1], podaci: c[2], varijanta: c[3], ms: +c[4], min: +c[5], max: +c[6] };
+  });
+  const RASP = {
+    join: [['join_static', 'static'], ['join_static_1', 'static, 1'], ['join_dynamic_1', 'dynamic, 1 (v5-omp)'],
+      ['join_dynamic_2', 'dynamic, 2'], ['join_dynamic_4', 'dynamic, 4'], ['join_dynamic_8', 'dynamic, 8'],
+      ['join_dynamic_16', 'dynamic, 16'], ['join_dynamic_32', 'dynamic, 32'], ['join_guided', 'guided'], ['join_guided_4', 'guided, 4']],
+    part: [['part_rucno_v5omp', 'ručno, 16 komada (v5-omp)'], ['part_static', 'blokovi, static'], ['part_static_1', 'blokovi, static, 1'],
+      ['part_dynamic_1', 'blokovi, dynamic, 1'], ['part_dynamic_4', 'blokovi, dynamic, 4'], ['part_dynamic_16', 'blokovi, dynamic, 16'],
+      ['part_guided', 'blokovi, guided']]
+  };
+  const RASP_OPIS = { ravnomjerni: 'ravnomjerne particije', neravnomjerni: 'neravnomjerne particije' };
+  // odnos prema najbrzem rasporedu istog kompajlera: mali kao procenat, veliki kao faktor
+  const odnos = (v, naj) => (v / naj >= 1.995 ? `${f1.format(v / naj)}× sporije` : v / naj < 1.005 ? 'najbrže' : `+${f0.format((v / naj - 1) * 100)} %`);
+  function crtajRaspored(faza, podaci, boxId, naslov) {
+    const box = document.getElementById(boxId);
+    const nadji = (k, v, p) => raspRed.find((r) => r.komp === k && r.faza === faza && r.podaci === p && r.varijanta === v);
+    const redovi = RASP[faza].map(([v, naziv]) => ({ naziv, gcc: nadji('gcc', v, podaci), msvc: nadji('msvc', v, podaci) }));
+    // ista skala za oba skupa podataka, da se prebacivanjem vidi skok
+    const max = niceMax(Math.max(...raspRed.filter((r) => r.faza === faza).map((r) => r.ms)));
+    const naj = {};
+    for (const k of ['gcc', 'msvc']) naj[k] = Math.min(...redovi.map((r) => r[k].ms));
+    const tekst = (r, k) => `${f2.format(r[k].ms)} ms` + (r[k].ms / naj[k] >= 1.995 ? ` (${f1.format(r[k].ms / naj[k])}×)` : '');
+    const svi = Object.keys(RASP_OPIS).flatMap((p) => RASP[faza].map(([v, naziv]) => ({ naziv, gcc: nadji('gcc', v, p), msvc: nadji('msvc', v, p) })));
+    // najsiri moguci natpis (sa faktorom), da se skala ne mijenja pri prebacivanju podataka
+    const tekstovi = svi.flatMap((r) => ['gcc', 'msvc'].map((k) => `${f2.format(r[k].ms)} ms (${f1.format(9.9)}×)`));
+    const f = frame(box, redovi, `${naslov}, ${RASP_OPIS[podaci]}, ms sa 16 niti po rasporedu, GCC i MSVC`, {
+      band: 44, max, valTexts: tekstovi, valPad: 10, tickFmt: (v) => f0.format(v), axisLabel: 'ms, 16 niti'
+    });
+    redovi.forEach((r, i) => {
+      const h = 14, y0 = f.yOf(i) + 7;
+      // izbor iz v5-omp: svijetla pozadina ispod reda
+      if (r.naziv.includes('v5-omp')) f.svg.insertBefore(el('rect', { x: 0, y: f.yOf(i) + 2, width: f.W, height: f.band - 4, rx: 6, fill: 'var(--grid)' }), f.svg.firstChild);
+      [['gcc', 'var(--c1)'], ['msvc', 'var(--c2)']].forEach(([k, boja], j) => {
+        const y = y0 + j * (h + 2);
+        el('path', { d: barRight(f.x(0), f.x(r[k].ms), y, h, 3), fill: boja }, f.svg);
+        el('text', { class: 't-val', x: f.x(r[k].ms) + 6, y: y + h / 2, dy: '0.35em' }, f.svg, tekst(r, k));
+      });
+      hit(f, i, (ev) => f.tip.show(ev, `${r.naziv}, ${RASP_OPIS[podaci]}`, [
+        ['GCC, ms', f2.format(r.gcc.ms)],
+        ['GCC, raspon krugova', `${f2.format(r.gcc.min)}–${f2.format(r.gcc.max)}`],
+        ['GCC, prema najbržem', odnos(r.gcc.ms, naj.gcc)],
+        ['MSVC, ms', f2.format(r.msvc.ms)],
+        ['MSVC, raspon krugova', `${f2.format(r.msvc.min)}–${f2.format(r.msvc.max)}`],
+        ['MSVC, prema najbržem', odnos(r.msvc.ms, naj.msvc)]
+      ]));
+    });
+  }
+  let raspPod = 'ravnomjerni';
+  function crtajRasporede() {
+    crtajRaspored('join', raspPod, 'ch-rasp-join', 'Join po particijama');
+    crtajRaspored('part', raspPod, 'ch-rasp-part', 'Particionisanje S');
+  }
+  document.querySelectorAll('#rasp-seg button').forEach((b) => b.addEventListener('click', () => {
+    raspPod = b.dataset.pod;
+    document.querySelectorAll('#rasp-seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    crtajRasporede();
+  }));
+
+  // ---------- Veci skupovi (docs/analiza_omp/veliki_skupovi.csv) ----------
+  const velRed = document.getElementById('csv-veliki').textContent.trim().split(/\r?\n/).slice(1).map((l) => {
+    const c = l.split(',');
+    return { komp: c[1], par: c[2].startsWith('v11'), nr: +c[3], ns: +c[4], b: +c[5], ms: +c[8] };
+  });
+  const medijana = (a) => { const s = [...a].sort((x, y) => x - y); return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+  const VEL = [...new Set(velRed.map((r) => r.nr))].sort((a, b) => a - b);
+  const SVI_B = [...new Set(velRed.map((r) => r.b))].sort((a, b) => a - b);
+  const velIme = (nr) => { const s = velRed.find((r) => r.nr === nr).ns; return `${nr / 1e6}M / ${s / 1e6}M`; };
+  const velMs = (k, par, nr, b) => {
+    const a = velRed.filter((r) => r.komp === k && r.par === par && r.nr === nr && r.b === b).map((r) => r.ms);
+    return a.length ? medijana(a) : NaN;
+  };
+  const velBs = (nr) => SVI_B.filter((b) => isFinite(velMs('gcc', false, nr, b)));
+  const nsRed = (k, par, nr, b) => (velMs(k, par, nr, b) * 1e6) / (nr + velRed.find((r) => r.nr === nr).ns);
+  const najB = (k, par, nr) => velBs(nr).reduce((a, b) => (velMs(k, par, nr, b) < velMs(k, par, nr, a) ? b : a));
+  let velKomp = 'gcc', velN = VEL[VEL.length - 1];
+  function crtajVelikeTabelu() {
+    const k = velKomp;
+    const sviS = VEL.flatMap((nr) => velBs(nr).map((b) => velMs(k, false, nr, b) / velMs(k, true, nr, b)));
+    const maxS = Math.max(...sviS), minS = Math.min(...sviS);
+    const tb = document.getElementById('veliki-tabela');
+    tb.replaceChildren();
+    for (const nr of VEL) {
+      const tr = document.createElement('tr');
+      tr.appendChild(Object.assign(document.createElement('td'), { textContent: velIme(nr) }));
+      for (const b of SVI_B) {
+        const td = document.createElement('td');
+        const S = velMs(k, false, nr, b) / velMs(k, true, nr, b);
+        if (isFinite(S)) {
+          td.textContent = f2.format(S) + '×';
+          td.style.background = `color-mix(in srgb, var(--c1) ${Math.round(6 + 44 * ((S - minS) / (maxS - minS)))}%, transparent)`;
+          td.title = `v5 ${f1.format(velMs(k, false, nr, b))} ms, v5-omp-simd ${f1.format(velMs(k, true, nr, b))} ms`;
+        } else td.textContent = '—';
+        tr.appendChild(td);
+      }
+      const bs = najB(k, false, nr), bp = najB(k, true, nr);
+      tr.appendChild(Object.assign(document.createElement('td'), { textContent: `${bs} / ${bp}` }));
+      const fer = document.createElement('td');
+      fer.appendChild(Object.assign(document.createElement('b'), { textContent: f2.format(velMs(k, false, nr, bs) / velMs(k, true, nr, bp)) + '×' }));
+      fer.title = `v5 ${f1.format(velMs(k, false, nr, bs))} ms (B = ${bs}), v5-omp-simd ${f1.format(velMs(k, true, nr, bp))} ms (B = ${bp})`;
+      tr.appendChild(fer);
+      tb.appendChild(tr);
+    }
+  }
+  function crtajVelikeGraf() {
+    const k = velKomp, nr = velN, xs = velBs(nr);
+    const yMax = niceMax(Math.max(...VEL.flatMap((n) => velBs(n).map((b) => nsRed(k, false, n, b)))));
+    const kraj = xs[xs.length - 1];
+    crtajLinije(document.getElementById('ch-veliki'), {
+      label: `Vrijeme po redu ulaza prema B, ${velIme(nr)}, ${KOMP[k]}: v5 i v5-omp-simd`,
+      xs, xMin: SVI_B[0], xMax: SVI_B[SVI_B.length - 1], yMax, x0: 52,
+      yFmt: (v) => (Number.isInteger(v) ? f0 : f1).format(v) + ' ns', xNaslov: 'B (2^B particija)',
+      serije: [
+        { kratko: `v5 ${f1.format(nsRed(k, false, nr, kraj))} ns`, boja: 'var(--c3)', vr: (b) => nsRed(k, false, nr, b) },
+        { kratko: `omp-simd ${f1.format(nsRed(k, true, nr, kraj))} ns`, boja: 'var(--c0)', vr: (b) => nsRed(k, true, nr, b) }
+      ],
+      granice: [],
+      tipNaslov: (b) => `${velIme(nr)}, B = ${b} (${f0.format(2 ** b)} particija)`,
+      tip: (b) => [
+        ['v5, ns po redu', `${f2.format(nsRed(k, false, nr, b))} (${f1.format(velMs(k, false, nr, b))} ms)`],
+        ['v5-omp-simd, ns po redu', `${f2.format(nsRed(k, true, nr, b))} (${f1.format(velMs(k, true, nr, b))} ms)`],
+        ['ubrzanje', fx(velMs(k, false, nr, b) / velMs(k, true, nr, b))]
+      ]
+    });
+  }
+  function crtajVelike() { crtajVelikeTabelu(); crtajVelikeGraf(); }
+  document.querySelectorAll('#veliki-seg button').forEach((b) => b.addEventListener('click', () => {
+    velKomp = b.dataset.komp;
+    document.querySelectorAll('#veliki-seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    crtajVelike();
+  }));
+  document.querySelectorAll('#vel-seg button').forEach((b) => b.addEventListener('click', () => {
+    velN = +b.dataset.vel;
+    document.querySelectorAll('#vel-seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    crtajVelikeGraf();
+  }));
+
   function sve() {
     crtajVrijeme('ch-vrijeme', SEKV, 'Vrijeme po joinu u milisekundama, GCC i MSVC, sekvencijalne verzije v1 do v7');
     crtajVrijeme('ch-par-v7', ['v7_radix_lanac_unroll', 'v8_radix_lanac_omp', 'v9_radix_lanac_omp_simd'],
@@ -912,6 +1353,8 @@ msvc,takt,16,lanac_mnozenja,GHz_prosjek,4.1414,4.1232,4.153
       'Vrijeme po joinu, v5 prema v5-omp i v5-omp-simd', 'v5_radix_lanac_pool');
     crtajAmdahl();
     crtajFaze();
+    crtajVelike();
+    crtajRasporede();
     crtajKomp();
   }
   sve();
