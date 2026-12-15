@@ -345,3 +345,131 @@ RJ_NOINLINE inline Rezultat join_particija_lanac_omp_simd(const Particije& R, co
     rez.checksum = checksum;
     return rez;
 }
+
+// ---------------------------------------------------------------------------
+// Verzije 10 i 11: kao 8 i 9, ali particionisanje kao u verziji 5 (particionisi_u),
+// bez unrollinga: jedan niz brojaca po niti i raspodjela red po red.
+//
+// Sekvencijalno je unrolling (v7) ~2% brzi od v5. U vise niti je particionisanje
+// ograniceno propusnoscu memorije, pa ove verzije provjeravaju da li unrolling
+// tada jos nesto donosi. Join po particijama je isti kao u v8 (v10) i v9 (v11).
+// ---------------------------------------------------------------------------
+
+// Verzija 10: kao particionisi_omp, ali bez unrollinga.
+// Izlaz je bajt po bajt isti kao kod particionisi_u.
+RJ_NOINLINE inline void particionisi_pool_omp(const std::vector<Red>& ulaz, int B, Particije& izlaz) {
+    const size_t P = size_t(1) << B;
+    const uint32_t maska = (uint32_t)P - 1;
+    const size_t n = ulaz.size();
+    const Red* in = ulaz.data();
+    const int T = omp_get_max_threads();
+    const size_t korak = (P + 7) & ~size_t(7);
+
+    std::vector<size_t> hist_mem((size_t)T * korak + 8);
+    size_t* hist = poravnaj_64(hist_mem.data());
+
+    izlaz.pocetak.assign(P + 1, 0);
+    izlaz.redovi.resize(n);
+    Red* out = izlaz.redovi.data();
+    size_t* pocetak = izlaz.pocetak.data();
+
+#pragma omp parallel num_threads(T)
+    {
+        const int t = omp_get_thread_num();
+        const int nt = omp_get_num_threads();
+        const size_t od = n * (size_t)t / (size_t)nt;
+        const size_t doo = n * (size_t)(t + 1) / (size_t)nt;
+        size_t* moj = hist + (size_t)t * korak;
+
+        // 1) histogram svog komada, jedan niz brojaca (red je poravnat na 64 B)
+        for (size_t p = 0; p < P; ++p) moj[p] = 0;
+        for (size_t i = od; i < doo; ++i) moj[particija(in[i].key, maska)]++;
+
+#pragma omp barrier
+
+        // 2) prefiksni zbir, isto kao u particionisi_omp
+#pragma omp single
+        {
+            size_t acc = 0;
+            for (size_t p = 0; p < P; ++p) {
+                pocetak[p] = acc;
+                for (int tt = 0; tt < nt; ++tt) {
+                    size_t& c = hist[(size_t)tt * korak + p];
+                    const size_t broj = c;
+                    c = acc;
+                    acc += broj;
+                }
+            }
+            pocetak[P] = acc;
+        }
+
+        // 3) raspodjela red po red
+        size_t* poz = moj;
+        for (size_t i = od; i < doo; ++i) out[poz[particija(in[i].key, maska)]++] = in[i];
+    }
+}
+
+// Verzija 11: kao particionisi_pool_omp, ali particije svakog bloka racuna SIMD
+// petlja (kao u particionisi_omp_simd), a brojanje i raspodjela idu red po red.
+// Izlaz je bajt po bajt isti kao kod particionisi_u.
+RJ_NOINLINE inline void particionisi_pool_omp_simd(const std::vector<Red>& ulaz, int B, Particije& izlaz) {
+    const size_t P = size_t(1) << B;
+    const uint32_t maska = (uint32_t)P - 1;
+    const size_t n = ulaz.size();
+    const Red* in = ulaz.data();
+    const int T = omp_get_max_threads();
+    const size_t korak = (P + 7) & ~size_t(7);
+
+    std::vector<size_t> hist_mem((size_t)T * korak + 8);
+    size_t* hist = poravnaj_64(hist_mem.data());
+
+    izlaz.pocetak.assign(P + 1, 0);
+    izlaz.redovi.resize(n);
+    Red* out = izlaz.redovi.data();
+    size_t* pocetak = izlaz.pocetak.data();
+
+#pragma omp parallel num_threads(T)
+    {
+        const int t = omp_get_thread_num();
+        const int nt = omp_get_num_threads();
+        const size_t od = n * (size_t)t / (size_t)nt;
+        const size_t doo = n * (size_t)(t + 1) / (size_t)nt;
+        size_t* moj = hist + (size_t)t * korak;
+        uint32_t dio[SIMD_BLOK];
+
+        // 1) histogram: particije bloka SIMD-om, brojanje u jedan niz brojaca
+        for (size_t p = 0; p < P; ++p) moj[p] = 0;
+        for (size_t i0 = od; i0 < doo; i0 += SIMD_BLOK) {
+            const int m = (int)std::min<size_t>(SIMD_BLOK, doo - i0);
+            particije_bloka(in + i0, m, maska, dio);
+            for (int j = 0; j < m; ++j) moj[dio[j]]++;
+        }
+
+#pragma omp barrier
+
+        // 2) prefiksni zbir, isto kao u particionisi_omp
+#pragma omp single
+        {
+            size_t acc = 0;
+            for (size_t p = 0; p < P; ++p) {
+                pocetak[p] = acc;
+                for (int tt = 0; tt < nt; ++tt) {
+                    size_t& c = hist[(size_t)tt * korak + p];
+                    const size_t broj = c;
+                    c = acc;
+                    acc += broj;
+                }
+            }
+            pocetak[P] = acc;
+        }
+
+        // 3) raspodjela: particije bloka SIMD-om, pa upisi red po red
+        size_t* poz = moj;
+        for (size_t i0 = od; i0 < doo; i0 += SIMD_BLOK) {
+            const int m = (int)std::min<size_t>(SIMD_BLOK, doo - i0);
+            const Red* blok = in + i0;
+            particije_bloka(blok, m, maska, dio);
+            for (int j = 0; j < m; ++j) out[poz[dio[j]]++] = blok[j];
+        }
+    }
+}

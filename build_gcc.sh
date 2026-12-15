@@ -69,6 +69,9 @@ prevedi 7 v7_radix_lanac_unroll
 # v8 i dalje: OpenMP samo za njih, v1-v7 se prevode kao ranije
 prevedi 8 v8_radix_lanac_omp -fopenmp
 prevedi 9 v9_radix_lanac_omp_simd -fopenmp
+# v10 i v11: kao v8 i v9, ali particionisanje bez unrollinga (kao v5)
+prevedi 10 v10_radix_lanac_pool_omp -fopenmp
+prevedi 11 v11_radix_lanac_pool_omp_simd -fopenmp
 
 echo
 echo "Gotovo. Programi su u $OUT/:"

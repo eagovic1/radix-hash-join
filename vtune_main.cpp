@@ -15,6 +15,8 @@
 //                               broj niti: OMP_NUM_THREADS (podrazumijevano sve logicke jezgre)
 //   9 v9_radix_lanac_omp_simd.exe - kao 8, plus SIMD racunanje particija i hasha
 //                               po blokovima od 256 redova (#pragma omp simd)
+//  10 v10_radix_lanac_pool_omp.exe - kao 8, ali particionisanje kao u 5 (bez unrollinga)
+//  11 v11_radix_lanac_pool_omp_simd.exe - kao 9, ali particionisanje bez unrollinga
 //
 // Svaki program:
 //   1) generise podatke (ne profilira se),
@@ -50,7 +52,7 @@
 #endif
 
 #ifndef VARIJANTA
-#error "Prevedi sa /DVARIJANTA=1..9 (vidi build.bat)"
+#error "Prevedi sa /DVARIJANTA=1..11 (vidi build.bat)"
 #endif
 
 #if VARIJANTA == 1
@@ -71,8 +73,12 @@ static const char* NAZIV = "radix lanac unroll";
 static const char* NAZIV = "radix lanac omp";
 #elif VARIJANTA == 9
 static const char* NAZIV = "radix lanac omp simd";
+#elif VARIJANTA == 10
+static const char* NAZIV = "radix lanac pool omp";
+#elif VARIJANTA == 11
+static const char* NAZIV = "radix lanac pool omp simd";
 #else
-#error "VARIJANTA mora biti 1..9"
+#error "VARIJANTA mora biti 1..11"
 #endif
 
 int main(int argc, char** argv) {
@@ -151,6 +157,14 @@ int main(int argc, char** argv) {
 #elif VARIJANTA == 9
         particionisi_omp_simd(R, B, Rp);
         particionisi_omp_simd(S, B, Sp);
+        rez = join_particija_lanac_omp_simd(Rp, Sp, B);
+#elif VARIJANTA == 10
+        particionisi_pool_omp(R, B, Rp);
+        particionisi_pool_omp(S, B, Sp);
+        rez = join_particija_lanac_omp(Rp, Sp, B);
+#elif VARIJANTA == 11
+        particionisi_pool_omp_simd(R, B, Rp);
+        particionisi_pool_omp_simd(S, B, Sp);
         rez = join_particija_lanac_omp_simd(Rp, Sp, B);
 #endif
         // Rezultat se mora iskoristiti, inace ga kompajler moze izbaciti.

@@ -1,5 +1,6 @@
-// Test za verzije 8 (OpenMP) i 9 (OpenMP + SIMD):
-//   1) particionisi_omp i particionisi_omp_simd moraju dati bajt po bajt isti izlaz
+// Test za verzije 8 (OpenMP), 9 (OpenMP + SIMD), 10 i 11 (kao 8 i 9, bez unrollinga):
+//   1) particionisi_omp, particionisi_omp_simd, particionisi_pool_omp i
+//      particionisi_pool_omp_simd moraju dati bajt po bajt isti izlaz
 //      kao particionisi_u (memcmp na redovi i pocetak), za iste velicine kao
 //      test_unroll.cpp, B = 0..14 i 1, 2, 3, 4, 8 i 16 niti. Velicine manje od
 //      broja niti znace prazne komade, i to mora raditi.
@@ -7,7 +8,7 @@
 //      Rezultat kao join_particija_lanac.
 //
 // Sa argumentom "faze" umjesto testa mjeri posebno particionisanje (R + S) i
-// join po particijama, za v7 (sekvencijalno), v8 i v9, R = 1 M, S = 10 M.
+// join po particijama, za v5 i v7 (sekvencijalno), v8, v9, v10 i v11, R = 1 M, S = 10 M.
 //
 // Prevodjenje i pokretanje:
 //   GCC (MSYS2 UCRT64):
@@ -43,17 +44,18 @@ static int test() {
             particionisi_u(S, B, ocek);
             for (int t : niti) {
                 omp_set_num_threads(t);
-                Particije p8, p9;
-                particionisi_omp(S, B, p8);
-                particionisi_omp_simd(S, B, p9);
-                testova += 2;
-                if (!iste_particije(ocek, p8)) {
-                    std::printf("RAZLIKA u particijama v8: n = %zu, B = %d, niti = %d\n", n, B, t);
-                    ++greske;
-                }
-                if (!iste_particije(ocek, p9)) {
-                    std::printf("RAZLIKA u particijama v9: n = %zu, B = %d, niti = %d\n", n, B, t);
-                    ++greske;
+                // v8, v9, v10, v11: sve moraju dati isti izlaz kao particionisi_u
+                const struct { int verzija; void (*f)(const std::vector<Red>&, int, Particije&); } fje[] = {
+                    {8, particionisi_omp}, {9, particionisi_omp_simd},
+                    {10, particionisi_pool_omp}, {11, particionisi_pool_omp_simd}};
+                for (const auto& v : fje) {
+                    Particije p;
+                    v.f(S, B, p);
+                    ++testova;
+                    if (!iste_particije(ocek, p)) {
+                        std::printf("RAZLIKA u particijama v%d: n = %zu, B = %d, niti = %d\n", v.verzija, n, B, t);
+                        ++greske;
+                    }
                 }
             }
         }
@@ -117,7 +119,10 @@ static int faze() {
 
     std::printf("verzija,niti,B,particionisanje_ms,join_ms\n");
     for (int B : {8, 10}) {
-        // v7: sekvencijalno, bez OpenMP-a
+        // v5 i v7: sekvencijalno, bez OpenMP-a
+        const double p5 = min_ms(K, [&] { particionisi_u(R, B, Rp); particionisi_u(S, B, Sp); });
+        const double j5 = min_ms(K, [&] { rez = join_particija_lanac(Rp, Sp, B); });
+        std::printf("v5,1,%d,%.1f,%.1f\n", B, p5, j5);
         const double p7 = min_ms(K, [&] { particionisi_u4(R, B, Rp); particionisi_u4(S, B, Sp); });
         const double j7 = min_ms(K, [&] { rez = join_particija_lanac(Rp, Sp, B); });
         std::printf("v7,1,%d,%.1f,%.1f\n", B, p7, j7);
@@ -131,6 +136,13 @@ static int faze() {
             const double p9 = min_ms(K, [&] { particionisi_omp_simd(R, B, Rp); particionisi_omp_simd(S, B, Sp); });
             const double j9 = min_ms(K, [&] { rez = join_particija_lanac_omp_simd(Rp, Sp, B); });
             std::printf("v9,%d,%d,%.1f,%.1f\n", t, B, p9, j9);
+            // v10 i v11: particionisanje bez unrollinga, join isti kao v8 i v9
+            const double p10 = min_ms(K, [&] { particionisi_pool_omp(R, B, Rp); particionisi_pool_omp(S, B, Sp); });
+            const double j10 = min_ms(K, [&] { rez = join_particija_lanac_omp(Rp, Sp, B); });
+            std::printf("v10,%d,%d,%.1f,%.1f\n", t, B, p10, j10);
+            const double p11 = min_ms(K, [&] { particionisi_pool_omp_simd(R, B, Rp); particionisi_pool_omp_simd(S, B, Sp); });
+            const double j11 = min_ms(K, [&] { rez = join_particija_lanac_omp_simd(Rp, Sp, B); });
+            std::printf("v11,%d,%d,%.1f,%.1f\n", t, B, p11, j11);
         }
     }
     return isti(rez, ocekivani_rezultat(S)) ? 0 : 1;
