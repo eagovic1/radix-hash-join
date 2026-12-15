@@ -1,6 +1,6 @@
-# Hash join: devet verzija
+# Hash join: jedanaest verzija
 
-Kratak pregled devet implementacija hash joina `R ⋈ S` po ključu (`R.key = S.key`), sa ključnim razlikama, rezultatima mjerenja, [profiliranjem u VTune-u](#profiliranje-u-vtune-u), [poređenjem sa DuckDB-om](#poređenje-sa-duckdb-om) i [poređenjem sa Balkesenovim radix joinom](#poređenje-sa-balkesenovim-radix-joinom-eth-zürich). Uputstvo za pokretanje je u [README.md](README.md).
+Kratak pregled jedanaest implementacija (sedam jednonitnih i četiri višenitne) hash joina `R ⋈ S` po ključu (`R.key = S.key`), sa ključnim razlikama, rezultatima mjerenja, [profiliranjem u VTune-u](#profiliranje-u-vtune-u), [poređenjem sa DuckDB-om](#poređenje-sa-duckdb-om) i [poređenjem sa Balkesenovim radix joinom](#poređenje-sa-balkesenovim-radix-joinom-eth-zürich). Uputstvo za pokretanje je u [README.md](README.md).
 
 ## Zadatak
 
@@ -13,7 +13,9 @@ Hash join ima dvije faze:
 - **build:** od R napravi hash tabelu;
 - **probe:** za svaki red iz S potraži ključ u tabeli.
 
-## Devet verzija ukratko
+## Jedanaest verzija ukratko
+
+**Sekvencijalne verzije (jedna nit)**
 
 | | Particionisanje | Raspored bucketa | Broj tabela |
 |---|---|---|---|
@@ -24,12 +26,21 @@ Hash join ima dvije faze:
 | **5. radix lanac pool** | da, u bafere zauzete unaprijed | lanac kroz nizove indeksa (`LanacTabela`) | jedna, ponovo korištena |
 | **6. radix lanac opt** | da, u bafere zauzete unaprijed, preko write-combining bafera | lanac kroz nizove indeksa | jedna, zauzeta za najveću particiju |
 | **7. radix lanac unroll** | da, u bafere zauzete unaprijed, sa unrollingom po 4 reda | lanac kroz nizove indeksa (`LanacTabela`) | jedna, ponovo korištena |
-| **8. radix lanac omp** | kao 7, u više niti (OpenMP): svaka nit svoj komad i svoj histogram | lanac kroz nizove indeksa (`LanacTabela`) | jedna po niti |
-| **9. radix lanac omp simd** | kao 8, particije bloka od 256 redova računa SIMD petlja | lanac kroz nizove indeksa, hash bloka SIMD-om (`LanacTabelaSimd`) | jedna po niti |
 
-Naziv svake verzije je način joina + raspored hash tabele. Verzije 2–4 imaju isto particionisanje i razlikuju se samo po tome kako su redovi jednog bucketa smješteni u memoriji. Verzija 5 je verzija 3 kojoj se mijenja samo memorija za particije. Verzije 6 i 7 su verzija 5 sa dvije različite optimizacije particionisanja, nastale na osnovu VTune analize. Verzija 8 je verzija 7 u više niti, a verzija 9 je verzija 8 sa SIMD računanjem particija i hasha. Svaka sljedeća verzija mijenja jednu stvar, pa se u mjerenju vidi efekat svake promjene posebno.
+**Paralelne verzije (OpenMP)**, paralelizacije verzija 7 i 5:
 
-Verzije 1–5 mjeri [`main.cpp`](main.cpp) (tabele u [Rezultatima](#rezultati)). Verzije 6–9 postoje samo u programima za VTune ([`vtune_main.cpp`](vtune_main.cpp)), pa su njihovi rezultati u sekcijama [6. Radix lanac opt](#6-radix-lanac-opt-write-combining-baferi), [7. Radix lanac unroll](#7-radix-lanac-unroll-particionisanje-sa-unrollingom-po-4-reda), [8. Radix lanac OpenMP](#8-radix-lanac-openmp-verzija-7-u-više-niti), [9. Radix lanac OpenMP + SIMD](#9-radix-lanac-openmp--simd-verzija-8-sa-vektorizovanim-hashom) i [Profiliranje u VTune-u](#profiliranje-u-vtune-u).
+| | naziv u prikazu | Particionisanje | Raspored bucketa | Broj tabela |
+|---|---|---|---|---|
+| **8. radix lanac omp** | **v7-omp** | kao 7 (unrolling po 4), u više niti: svaka nit svoj komad i svoj histogram | lanac kroz nizove indeksa (`LanacTabela`) | jedna po niti |
+| **9. radix lanac omp simd** | **v7-omp-simd** | kao 8, particije bloka od 256 redova računa SIMD petlja | lanac kroz nizove indeksa, hash bloka SIMD-om (`LanacTabelaSimd`) | jedna po niti |
+| **10. radix lanac pool omp** | **v5-omp** | kao 5 (bez unrollinga), u više niti, inače isto kao 8 | lanac kroz nizove indeksa (`LanacTabela`) | jedna po niti |
+| **11. radix lanac pool omp simd** | **v5-omp-simd** | kao 10, particije bloka od 256 redova računa SIMD petlja | lanac kroz nizove indeksa, hash bloka SIMD-om (`LanacTabelaSimd`) | jedna po niti |
+
+Naziv svake verzije je način joina + raspored hash tabele. Verzije 2–4 imaju isto particionisanje i razlikuju se samo po tome kako su redovi jednog bucketa smješteni u memoriji. Verzija 5 je verzija 3 kojoj se mijenja samo memorija za particije. Verzije 6 i 7 su verzija 5 sa dvije različite optimizacije particionisanja, nastale na osnovu VTune analize. Verzija 8 je verzija 7 u više niti, a verzija 9 je verzija 8 sa SIMD računanjem particija i hasha. Verzije 10 i 11 su isto to, ali polaze od verzije 5: jedina razlika prema 8 i 9 je particionisanje bez unrollinga. Svaka sljedeća verzija mijenja jednu stvar, pa se u mjerenju vidi efekat svake promjene posebno.
+
+**Nazivi paralelnih verzija.** Paralelne verzije se u tekstu, tabelama i u [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html) zovu po verziji od koje polaze: **v7-omp** (v8), **v7-omp-simd** (v9), **v5-omp** (v10) i **v5-omp-simd** (v11). Programi, `VARIJANTA` u `vtune_main.cpp`, CSV-ovi i VTune sažeci zadržavaju brojeve 8–11 (npr. `v10_radix_lanac_pool_omp.exe` je v5-omp).
+
+Verzije 1–5 mjeri [`main.cpp`](main.cpp) (tabele u [Rezultatima](#rezultati)). Verzije 6–11 postoje samo u programima za VTune ([`vtune_main.cpp`](vtune_main.cpp)), pa su njihovi rezultati u sekcijama [6. Radix lanac opt](#6-radix-lanac-opt-write-combining-baferi), [7. Radix lanac unroll](#7-radix-lanac-unroll-particionisanje-sa-unrollingom-po-4-reda), [8. v7-omp](#8-radix-lanac-openmp-verzija-7-u-više-niti), [9. v7-omp-simd](#9-radix-lanac-openmp--simd-verzija-8-sa-vektorizovanim-hashom), [10. i 11. v5-omp i v5-omp-simd](#10-i-11-radix-lanac-pool-openmp-v5-omp-i-v5-omp-simd) i [Profiliranje u VTune-u](#profiliranje-u-vtune-u).
 
 ## 1. Naivni hash join
 
@@ -225,9 +236,13 @@ Samo particionisanje S (10 M redova), GCC, minimum od 30 ponavljanja, dva pokret
 - **CPI je kod v7 lošiji, a program je brži**, jer izvršava manje instrukcija. Isti zaključak kao kod v6, samo u suprotnom smjeru.
 - Heavy Operations su se u pojedinačnim pokretanjima kretale od 0 do 23% (i za v5), pa ta metrika ovdje nije pouzdana i nije uzeta u obzir.
 
+## Paralelne verzije
+
+Sekcije 8–11 opisuju paralelizaciju OpenMP-om. Verzije 8 i 9 (v7-omp, v7-omp-simd) polaze od verzije 7, a verzije 10 i 11 (v5-omp, v5-omp-simd) od verzije 5. Join po particijama je u sve četiri isti, a razlikuju se samo po particionisanju.
+
 ## 8. Radix lanac OpenMP (verzija 7 u više niti)
 
-Fajl: [`radix_omp.hpp`](radix_omp.hpp) (`particionisi_omp`, `join_particija_lanac_omp`). Postoji samo kao VTune program `v8_radix_lanac_omp.exe`. Broj niti se bira sa `OMP_NUM_THREADS`, a podrazumijevano je 16 (sve logičke jezgre i7-11800H: 8 jezgri, svaka sa 2 niti, hyperthreading).
+Naziv u prikazu: **v7-omp**. Fajl: [`radix_omp.hpp`](radix_omp.hpp) (`particionisi_omp`, `join_particija_lanac_omp`). Postoji samo kao VTune program `v8_radix_lanac_omp.exe`. Broj niti se bira sa `OMP_NUM_THREADS`, a podrazumijevano je 16 (sve logičke jezgre i7-11800H: 8 jezgri, svaka sa 2 niti, hyperthreading).
 
 Verzija 8 je verzija 7 kojoj su obje faze paralelizovane OpenMP-om.
 
@@ -241,9 +256,9 @@ Sve je u jednoj paralelnoj regiji: histogram, `#pragma omp barrier`, prefiks u `
 
 **2. Join po particijama (`join_particija_lanac_omp`).** Particije su nezavisne. Niti ih uzimaju jednu po jednu (`schedule(dynamic)`, jer su particije različite veličine), svaka nit ima svoju `LanacTabela`, a `broj_redova` i `checksum` se sabiraju sa `reduction(+)` na lokalnim `uint64_t` varijablama. Zbir je uint64, pa redoslijed niti ne mijenja rezultat.
 
-**MSVC:** `/openmp` je OpenMP 2.0, pa je indeks `omp for` petlje `long long` (ne `size_t`), a `reduction` ide na lokalne varijable (ne na član strukture). OpenMP se dodaje samo za v8 i v9 (`/openmp`, `-fopenmp`); v1–v7 se prevode kao ranije. GCC zbog `-static` treba MSYS2 paket `mingw-w64-ucrt-x86_64-libgomp`; tada exe traži samo sistemske DLL-ove i radi izvan MSYS2 terminala.
+**MSVC:** `/openmp` je OpenMP 2.0, pa je indeks `omp for` petlje `long long` (ne `size_t`), a `reduction` ide na lokalne varijable (ne na član strukture). OpenMP se dodaje samo za v8–v11 (`/openmp`, `-fopenmp`); v1–v7 se prevode kao ranije. GCC zbog `-static` treba MSYS2 paket `mingw-w64-ucrt-x86_64-libgomp`; tada exe traži samo sistemske DLL-ove i radi izvan MSYS2 terminala.
 
-**Ispravnost:** [`test_omp.cpp`](test_omp.cpp) poredi `particionisi_omp` sa `particionisi_u` (`memcmp` na `redovi` i `pocetak`, iste veličine kao `test_unroll.cpp`, uključujući manje od broja niti, B = 0–14, 1/2/3/4/8/16 niti) i `join_particija_lanac_omp` sa `join_particija_lanac`. Sa v9 je to 2340 od 2340 testova isto, sa oba kompajlera.
+**Ispravnost:** [`test_omp.cpp`](test_omp.cpp) poredi `particionisi_omp` sa `particionisi_u` (`memcmp` na `redovi` i `pocetak`, iste veličine kao `test_unroll.cpp`, uključujući manje od broja niti, B = 0–14, 1/2/3/4/8/16 niti) i `join_particija_lanac_omp` sa `join_particija_lanac`. Isto se provjerava i za particionisanje verzija 9–11. Sa svim verzijama je to 4320 od 4320 testova isto (3960 za particionisanje i 360 za join), sa oba kompajlera.
 
 **Skaliranje** (R = 1 M, S = 10 M, medijana 5 naizmjeničnih pokretanja po 3 s, na struji, ms po joinu; u zagradi ubrzanje prema v7):
 
@@ -279,7 +294,7 @@ Sirovi podaci: [`docs/vrijeme_omp_sirovo.csv`](docs/vrijeme_omp_sirovo.csv), med
 
 ## 9. Radix lanac OpenMP + SIMD (verzija 8 sa vektorizovanim hashom)
 
-Fajl: [`radix_omp.hpp`](radix_omp.hpp) (`particije_bloka`, `bucketi_bloka`, `LanacTabelaSimd`, `particionisi_omp_simd`, `join_particija_lanac_omp_simd`). Postoji samo kao VTune program `v9_radix_lanac_omp_simd.exe`. v5–v8 su nepromijenjene.
+Naziv u prikazu: **v7-omp-simd**. Fajl: [`radix_omp.hpp`](radix_omp.hpp) (`particije_bloka`, `bucketi_bloka`, `LanacTabelaSimd`, `particionisi_omp_simd`, `join_particija_lanac_omp_simd`). Postoji samo kao VTune program `v9_radix_lanac_omp_simd.exe`. v5–v8 su nepromijenjene.
 
 **Ideja.** Histogram, scatter i ubacivanje u lanac se ne mogu direktno vektorizovati: više redova u istom SIMD paketu može ići u isti brojač ili bucket (konflikt). Zato se svaka takva petlja dijeli na dva dijela, po blokovima od 256 redova:
 
@@ -329,19 +344,87 @@ Sa 8–16 niti je particionisanje v9 jednako ili do ~8% brže (GCC 11,6 → 11,1
 
 Pouka je ista kao kod v6: vektorizacija pomaže kad je računanje usko grlo, a ovdje je usko grlo pristup memoriji.
 
+## 10. i 11. Radix lanac pool OpenMP (v5-omp i v5-omp-simd)
+
+Nazivi u prikazu: **v5-omp** (verzija 10) i **v5-omp-simd** (verzija 11). Fajl: [`radix_omp.hpp`](radix_omp.hpp) (`particionisi_pool_omp`, `particionisi_pool_omp_simd`). Postoje samo kao VTune programi `v10_radix_lanac_pool_omp.exe` i `v11_radix_lanac_pool_omp_simd.exe`. v1–v9 su nepromijenjene.
+
+**Pitanje.** Unrolling (v7) daje procesoru više nezavisnog posla, pa jedna nit manje čeka na lanac „učitaj brojač → povećaj → upiši”. Sa jednom niti je to donijelo 2–4%. Sa 16 niti particionisanje čeka propusnost RAM-a (vidi [v7-omp](#8-radix-lanac-openmp-verzija-7-u-više-niti)), pa bi ta prednost trebala nestati. Ako nestane, jednostavnija verzija 5 je jednako dobra polazna tačka za paralelizaciju.
+
+**Šta je promijenjeno.** v5-omp je v7-omp sa particionisanjem kao u verziji 5. Struktura je ista: svaka nit broji svoj komad u svoj histogram, jedna nit računa prefiksni zbir (`omp single`), pa svaka nit raspoređuje svoj komad. Razlika je samo u petljama:
+
+```
+v7-omp:  4 niza brojača po niti, 4 reda po iteraciji (particionisi_u4)
+v5-omp:  1 niz brojača po niti, 1 red po iteraciji   (particionisi_u)
+         histogram:  moj[particija(key)]++
+         raspodjela: out[poz[particija(key)]++] = red
+```
+
+v5-omp-simd je v7-omp-simd sa istom promjenom: particije bloka od 256 redova računa ista SIMD petlja (`particije_bloka`), a brojanje i raspodjela idu red po red, bez unrollinga. Join po particijama je u v5-omp isti kao u v7-omp, a u v5-omp-simd isti kao u v7-omp-simd. Prevođenje je kao za v8 i v9 (`/openmp`, odnosno `/openmp:experimental /DRJ_OMP_SIMD`; GCC `-fopenmp`). Vektorizacija SIMD petlji (`radix_omp.hpp:180` i `:189`) je i u v11 potvrđena sa oba kompajlera.
+
+**Ispravnost:** [`test_omp.cpp`](test_omp.cpp) poredi i `particionisi_pool_omp` i `particionisi_pool_omp_simd` sa `particionisi_u` (`memcmp`, iste veličine, B = 0–14, 1/2/3/4/8/16 niti). Izlaz je bajt po bajt isti, kao kod v8 i v9 (ukupno 4320 od 4320 testova, oba kompajlera).
+
+**Vrijeme po joinu** (16 niti, B = 8, medijana 5 naizmjeničnih pokretanja po 3 s, na struji, 15. 12.; svih 22 programa u istoj sesiji, [`docs/vrijeme_svih_tigerlake.csv`](docs/vrijeme_svih_tigerlake.csv); u zagradi raspon):
+
+| | v7-omp | v7-omp-simd | v5-omp | v5-omp-simd |
+|---|---|---|---|---|
+| GCC | 14,4 (14,0–15,3) | 14,4 (14,2–14,7) | 14,0 (14,0–14,4) | 14,4 (14,3–15,1) |
+| MSVC | 14,1 (13,6–15,2) | 13,5 (13,5–14,0) | 13,8 (13,6–13,9) | 13,7 (13,5–14,2) |
+
+Sve četiri paralelne verzije su unutar ~1 ms, a rasponi se preklapaju. Zato su v7-omp i v5-omp dodatno poređene u **30 naizmjeničnih krugova** (16 niti, B = 8, 3 s po pokretanju; [`docs/vrijeme_v5omp_v7omp_30krugova.csv`](docs/vrijeme_v5omp_v7omp_30krugova.csv)):
+
+| | v7-omp, medijana | v5-omp, medijana | brža v5-omp | brža v7-omp | isto (na 0,1 ms) |
+|---|---|---|---|---|---|
+| GCC | 14,0 ms | 14,0 ms | 10 krugova | 5 | 15 |
+| MSVC | 13,6 ms | 13,6 ms | 6 | 12 | 12 |
+
+Ni u jednom kompajleru razlika nije značajna (test znakova, p ≈ 25–30%), a smjer je kod GCC-a i MSVC-a suprotan. Krugovi 15–17 su bili poremećeni (16–19 ms, za obje verzije); bez njih su medijane GCC 14,10 prema 14,09 ms i MSVC 13,80 prema 13,65 ms (v7-omp prema v5-omp). Poređenja radi: kod sekvencijalnih v5 i v7 je ista vrsta mjerenja dala v7 bržu u 24–26 od 30 krugova.
+
+**Po fazama** (`test_omp.exe faze`, minimum 20 mjerenja, B = 8, ms; [`docs/faze_v5omp_tigerlake.csv`](docs/faze_v5omp_tigerlake.csv)). Mjereno je na kraju duge sesije, pa su particionisanja sa 8–16 niti kod GCC-a sporija nego 8. 12. (14–15 prema 11,6 ms). Porediti treba samo unutar tabele:
+
+| niti | GCC v7-omp: part. / join | GCC v5-omp: part. / join | MSVC v7-omp: part. / join | MSVC v5-omp: part. / join |
+|---|---|---|---|---|
+| 1 | 31,1 / 14,0 | 33,3 / 14,2 | 30,6 / 14,4 | 32,0 / 14,4 |
+| 8 | 15,0 / 3,8 | 14,7 / 3,5 | 11,1 / 2,9 | 11,2 / 2,9 |
+| 16 | 14,4 / 2,7 | 12,6 / 2,5 | 11,3 / 2,3 | 11,1 / 2,3 |
+
+- **Sa 1 niti** je particionisanje bez unrollinga 5–7% sporije, kao i kod sekvencijalnih verzija (u istoj sesiji v5 33,7 prema v7 31,9 ms kod GCC-a, 32,2 prema 30,5 kod MSVC-a).
+- **Sa 8–16 niti** razlike nema (ili je v5-omp malo brža), jer sve niti čekaju memoriju i dodatni nezavisni posao iz unrollinga nema gdje da se iskoristi.
+- Mjerenja sa 2 i 4 niti nisu prikazana: u ovoj sesiji su bila nestabilna. Ista verzija je u ponovljenim pokretanjima davala dvije grupe vremena. Npr. particionisanje GCC v7-omp je trajalo 18,8 ms sa 2 niti i 18,7 ms sa 4 niti, a 8. 12. je trajalo 19,1 i 14,1 ms. Vjerovatan uzrok je raspored niti po jezgrama (dvije niti na istoj fizičkoj jezgri) ili parkiranje jezgri, ali to nisam provjerio. Pouzdana tabela skaliranja je za v7-omp u [sekciji 8](#8-radix-lanac-openmp-verzija-7-u-više-niti).
+
+**VTune** (16 niti, B = 8, profilisano 15. 12.; cijele tabele u [Profiliranju u VTune-u](#profiliranje-u-vtune-u)):
+
+| | instrukcije/red | CPI | Retiring | DRAM Bound | Store Bound |
+|---|---|---|---|---|---|
+| GCC v7-omp | 37,4 | 1,958 | 18,2% | 19,4% | 15,7% |
+| GCC v5-omp | 41,2 | 1,808 | 20,5% | 18,5% | 14,0% |
+| GCC v7-omp-simd | 42,6 | 1,773 | 22,6% | 26,3% | 31,1% |
+| GCC v5-omp-simd | 47,7 | 1,594 | 24,0% | 23,8% | 29,9% |
+| MSVC v7-omp | 35,3 | 1,828 | 21,2% | 17,1% | 12,9% |
+| MSVC v5-omp | 51,0 | 1,626 | 25,6% | 16,5% | 11,1% |
+| MSVC v7-omp-simd | 43,9 | 1,837 | 23,3% | 19,3% | 24,6% |
+| MSVC v5-omp-simd | 49,1 | 1,667 | 24,8% | 19,3% | 25,0% |
+
+- **Usko grlo je i bez unrollinga memorija.** DRAM Bound je kod v5-omp 16,5–18,5%, isto kao kod v7-omp (sekvencijalne verzije: 1–3%).
+- **v5-omp izvršava više instrukcija, a radi jednako brzo.** GCC 41,2 prema 37,4 po redu, MSVC 51,0 prema 35,3, ali uz bolji CPI (1,6–1,8 prema 1,8–2,0). Dodatne instrukcije se izvrše dok procesor ionako čeka memoriju.
+- **Instrukcije po redu u više niti nisu čist rad algoritma.** Niti koje čekaju na barrieru OpenMP-a se vrte u petlji, a VTune broji i te instrukcije. Sekvencijalno je razlika manja (v5 prema v7: GCC 37,6 prema 36,7, MSVC 47,8 prema 41,4), pa je dio razlike vjerovatno čekanje niti. To nisam posebno provjerio.
+- **SIMD verzije imaju veći Store Bound** (25–31% prema 11–16%), i sa i bez unrollinga. Vjerovatno zbog upisa međurezultata u niz `dio[]` (nije provjereno).
+- Prvo VTune pokretanje za MSVC v5-omp imalo je MUX pouzdanost 0,737 i nemoguće vrijednosti (95% slotova Bad Speculation), pa je ponovljeno (MUX 0,997). Ostala tri pokretanja imaju MUX 0,989–0,992.
+
+**Zaključak: u paralelnoj verziji prednost unrollinga nestaje.** v5-omp i v7-omp su jednako brze sa oba kompajlera (razlika ispod 1%, bez dosljednog smjera u 30 krugova), a isto važi za SIMD varijante. Sa jednom niti je particionisanje ograničeno latencijom, pa unrolling pomaže. Sa 8–16 niti je ograničeno propusnošću memorije, a nju unrolling ne mijenja. Za paralelnu verziju je zato važnije da memorija za particije bude zauzeta unaprijed (pool iz verzije 5) nego kako je napisana petlja.
+
 ## Pregled slabosti po verzijama
 
-| Slabost | naivni | radix čvorovi | radix lanac | radix CSR | radix lanac pool | radix lanac opt | radix lanac unroll | radix lanac omp | radix lanac omp simd |
-|---|---|---|---|---|---|---|---|---|---|
-| [1] čvorovi sa `new` | ima | ima | – | – | – | – | – | – | – |
-| [2] kopija reda + pokazivač | ima | ima | – | djelimično (kopija, bez pokazivača) | – | – | – | – | – |
-| [3] `%` umjesto `&` | ima | ima | – | – | – | – | – | – | – |
-| [4] broj bucketa = n | ima | ima | ima | ima | ima | ima | ima | ima | ima |
-| [5] obilazak lanca | ima | ima | ima | – | ima | ima | ima | ima | ima |
-| [6] nova tabela po particiji | (jedna tabela) | ima | – | – | – | – | – | – | – |
-| nova memorija za particije u svakom pokretanju | (nema particija) | ima | ima | ima | – | – | – | – | – |
-| upis na 2^B stranica pri particionisanju (DTLB) | (nema particija) | ima | ima | ima | ima | – | ima | ima | ima |
-| propusnost memorije ograničava particionisanje u više niti | (jedna nit) | (jedna nit) | (jedna nit) | (jedna nit) | (jedna nit) | (jedna nit) | (jedna nit) | ima | ima |
+| Slabost | naivni | radix čvorovi | radix lanac | radix CSR | radix lanac pool | radix lanac opt | radix lanac unroll | v7-omp | v7-omp-simd | v5-omp | v5-omp-simd |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| [1] čvorovi sa `new` | ima | ima | – | – | – | – | – | – | – | – | – |
+| [2] kopija reda + pokazivač | ima | ima | – | djelimično (kopija, bez pokazivača) | – | – | – | – | – | – | – |
+| [3] `%` umjesto `&` | ima | ima | – | – | – | – | – | – | – | – | – |
+| [4] broj bucketa = n | ima | ima | ima | ima | ima | ima | ima | ima | ima | ima | ima |
+| [5] obilazak lanca | ima | ima | ima | – | ima | ima | ima | ima | ima | ima | ima |
+| [6] nova tabela po particiji | (jedna tabela) | ima | – | – | – | – | – | – | – | – | – |
+| nova memorija za particije u svakom pokretanju | (nema particija) | ima | ima | ima | – | – | – | – | – | – | – |
+| upis na 2^B stranica pri particionisanju (DTLB) | (nema particija) | ima | ima | ima | ima | – | ima | ima | ima | ima | ima |
+| propusnost memorije ograničava particionisanje u više niti | (jedna nit) | (jedna nit) | (jedna nit) | (jedna nit) | (jedna nit) | (jedna nit) | (jedna nit) | ima | ima | ima | ima |
 
 ## Rezultati
 
@@ -371,13 +454,13 @@ Mašina je između pokretanja programa dosta varirala (naivni 1 M: od ~160 do ~3
 
 ## Profiliranje u VTune-u
 
-Svaka verzija se prevodi u svoj program (`v1_naivni.exe` … `v9_radix_lanac_omp_simd.exe`, iz [`vtune_main.cpp`](vtune_main.cpp)), koji 3 s ponavlja samo svoj join. Generisanje podataka je isključeno ITT pauzom, pa VTune mjeri samo join. Analiza je Microarchitecture Exploration, i7-11800H (Tiger Lake H), R = 1 M, S = 10 M, B = 8. Profilisano je sa oba kompajlera: GCC 16.2 (-O2) i MSVC 19.44 (/O2).
+Svaka verzija se prevodi u svoj program (`v1_naivni.exe` … `v11_radix_lanac_pool_omp_simd.exe`, iz [`vtune_main.cpp`](vtune_main.cpp)), koji 3 s ponavlja samo svoj join. Generisanje podataka je isključeno ITT pauzom, pa VTune mjeri samo join. Analiza je Microarchitecture Exploration, i7-11800H (Tiger Lake H), R = 1 M, S = 10 M, B = 8. Profilisano je sa oba kompajlera: GCC 16.2 (-O2) i MSVC 19.44 (/O2).
 
-- Sažeci: [`docs/gcc/`](docs/gcc/) i [`docs/msvc/`](docs/msvc/) (`v1_naivni_summary.txt` … `v9_radix_lanac_omp_simd_summary.txt`), sa CSV-om metrika u svakom folderu
+- Sažeci: [`docs/gcc/`](docs/gcc/) i [`docs/msvc/`](docs/msvc/) (`v1_naivni_summary.txt` … `v11_radix_lanac_pool_omp_simd_summary.txt`), sa CSV-om metrika u svakom folderu
 - Screenshotovi (GCC): [`docs/v1.png`](docs/v1.png) … [`docs/v6.png`](docs/v6.png)
-- Vizuelno poređenje: [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html) (otvara se dvoklikom; prekidač GCC / MSVC)
+- Vizuelno poređenje: [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html) (otvara se dvoklikom; prekidač GCC / MSVC). Ima tri grafa vremena: sekvencijalne verzije v1–v7, v7 sa njenim paralelizacijama i v5 sa njenim paralelizacijama.
 
-**GCC.** v1–v6 su profilisani 17. 11., a v7–v9 8. 12. v8 i v9 rade u 16 niti (vidi napomenu ispod tabela).
+**GCC.** v1–v6 su profilisani 17. 11., v7–v9 8. 12., a v10 i v11 15. 12. Paralelne verzije rade u 16 niti (vidi napomenu ispod tabela).
 
 | verzija | ms po joinu | CPI | instrukcije/red | Retiring | Memory Bound | DRAM Bound | Store Bound | Bad Speculation |
 |---|---|---|---|---|---|---|---|---|
@@ -388,14 +471,16 @@ Svaka verzija se prevodi u svoj program (`v1_naivni.exe` … `v9_radix_lanac_omp
 | v5 radix lanac pool | 45,4 | 0,478 | 37,6 | 46,2% | 38,5% | 1,1% | 19,6% | 0,0% |
 | v6 radix lanac opt | 48,1 | 0,425 | 44,7 | 45,0% | 20,5% | 1,1% | 6,4% | 18,0% |
 | v7 radix lanac unroll | 46,4* | 0,548 | 36,7 | 35,7% | 39,5% | 3,2% | 28,8% | 1,1% |
-| v8 radix lanac omp (16 niti) | 14,3** | 1,958 | 37,4 | 18,2% | 50,7% | 19,4% | 15,7% | 7,8% |
-| v9 radix lanac omp simd (16 niti) | 14,4** | 1,773 | 42,6 | 22,6% | 45,4% | 26,3% | 31,1% | 0,6% |
+| v7-omp (v8, 16 niti) | 14,4** | 1,958 | 37,4 | 18,2% | 50,7% | 19,4% | 15,7% | 7,8% |
+| v7-omp-simd (v9, 16 niti) | 14,4** | 1,773 | 42,6 | 22,6% | 45,4% | 26,3% | 31,1% | 0,6% |
+| v5-omp (v10, 16 niti) | 14,0** | 1,808 | 41,2 | 20,5% | 52,9% | 18,5% | 14,0% | 1,6% |
+| v5-omp-simd (v11, 16 niti) | 14,4** | 1,594 | 47,7 | 24,0% | 43,1% | 23,8% | 29,9% | 2,7% |
 
 \* Vrijeme za v7 je iz mjerenja od 8. 12. (tabela ispod). U tom mjerenju je v5 imala 47,3 ms, pa v7 treba porediti s tim brojem, a ne sa 45,4.
 
-\** Vrijeme za v8 i v9 je iz zajedničkog mjerenja svih 18 programa (tabela ispod).
+\** Vrijeme za paralelne verzije je iz zajedničkog mjerenja svih 22 programa od 15. 12. (tabela ispod).
 
-**MSVC.** Svih 9 verzija je profilisano 8. 12., na struji, u režimu Best performance.
+**MSVC.** v1–v9 su profilisani 8. 12., a v10 i v11 15. 12., na struji, u režimu Best performance.
 
 | verzija | ms po joinu | CPI | instrukcije/red | Retiring | Memory Bound | DRAM Bound | Store Bound | Bad Speculation |
 |---|---|---|---|---|---|---|---|---|
@@ -406,8 +491,10 @@ Svaka verzija se prevodi u svoj program (`v1_naivni.exe` … `v9_radix_lanac_omp
 | v5 radix lanac pool | 48,9 | 0,423 | 47,8 | 46,4% | 29,4% | 2,1% | 27,7% | 0,0% |
 | v6 radix lanac opt | 50,5 | 0,422 | 50,6 | 43,8% | 21,0% | 1,5% | 1,0% | 18,7% |
 | v7 radix lanac unroll | 47,4 | 0,489 | 41,4 | 42,1% | 33,0% | 2,8% | 28,6% | 1,3% |
-| v8 radix lanac omp (16 niti) | 13,9** | 1,828 | 35,3 | 21,2% | 43,3% | 17,1% | 12,9% | 11,8% |
-| v9 radix lanac omp simd (16 niti) | 14,3** | 1,837 | 43,9 | 23,3% | 41,6% | 19,3% | 24,6% | 2,0% |
+| v7-omp (v8, 16 niti) | 14,1** | 1,828 | 35,3 | 21,2% | 43,3% | 17,1% | 12,9% | 11,8% |
+| v7-omp-simd (v9, 16 niti) | 13,5** | 1,837 | 43,9 | 23,3% | 41,6% | 19,3% | 24,6% | 2,0% |
+| v5-omp (v10, 16 niti) | 13,8** | 1,626 | 51,0 | 25,6% | 43,3% | 16,5% | 11,1% | 1,2% |
+| v5-omp-simd (v11, 16 niti) | 13,7** | 1,667 | 49,1 | 24,8% | 40,2% | 19,3% | 25,0% | 2,3% |
 
 **Vrijeme po joinu, GCC prema MSVC**, oba izmjerena 8. 12. u istoj sesiji: medijana 5 naizmjeničnih pokretanja po 3 s, bez VTune-a, na struji ([`docs/vrijeme_gcc_msvc_tigerlake.csv`](docs/vrijeme_gcc_msvc_tigerlake.csv), sva pokretanja u [`docs/vrijeme_gcc_msvc_sirovo.csv`](docs/vrijeme_gcc_msvc_sirovo.csv)):
 
@@ -416,18 +503,27 @@ Svaka verzija se prevodi u svoj program (`v1_naivni.exe` … `v9_radix_lanac_omp
 | GCC | 263,0 | 109,7 | 65,8 | 69,6 | 47,3 | 49,6 | **46,4** |
 | MSVC | 268,8 | 109,4 | 62,8 | 68,1 | 48,9 | 50,5 | **47,4** |
 
-Nakon dodavanja v8 i v9 svih 18 programa je ponovo izmjereno u jednoj sesiji ([`docs/vrijeme_svih_tigerlake.csv`](docs/vrijeme_svih_tigerlake.csv), sirovo u [`docs/vrijeme_svih_sirovo.csv`](docs/vrijeme_svih_sirovo.csv); ta mjerenja koristi i [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html)):
+Nakon dodavanja v10 i v11 svih 22 programa (11 verzija, oba kompajlera) je ponovo izmjereno u jednoj sesiji, 15. 12. ([`docs/vrijeme_svih_tigerlake.csv`](docs/vrijeme_svih_tigerlake.csv), sirovo u [`docs/vrijeme_svih_sirovo.csv`](docs/vrijeme_svih_sirovo.csv); ta mjerenja koristi i [`docs/vtune_poredjenje.html`](docs/vtune_poredjenje.html)). Ranije mjerenje 18 programa (8. 12.) je zamijenjeno ovim i ostaje u git historiji.
 
-| | v1 | v2 | v3 | v4 | v5 | v6 | v7 | v8 (16 niti) | v9 (16 niti) |
-|---|---|---|---|---|---|---|---|---|---|
-| GCC | 231,7 | 110,8 | 63,2 | 68,1 | 46,8 | 49,2 | 49,1 | **14,3** | 14,4 |
-| MSVC | 251,0 | 106,6 | 62,4 | 65,4 | 47,4 | 50,3 | 46,5 | **13,9** | 14,3 |
+Sekvencijalne verzije (ms po joinu, medijana 5 naizmjeničnih pokretanja):
 
-U ovoj sesiji je GCC v7 (49,1 ms; raspon 46,1–52,5) sporija od v5 (46,8 ms). Uz 5 pokretanja je to unutar šuma; razlika v5/v7 od 2–4% je potvrđena tek sa 30 krugova (vidi [verziju 7](#7-radix-lanac-unroll-particionisanje-sa-unrollingom-po-4-reda)).
+| | v1 | v2 | v3 | v4 | v5 | v6 | v7 |
+|---|---|---|---|---|---|---|---|
+| GCC | 233,3 | 106,9 | 63,1 | 68,5 | 45,6 | 47,5 | **45,4** |
+| MSVC | 250,2 | 105,8 | 61,8 | 68,1 | 46,9 | 49,1 | **45,2** |
 
-Vrijeme po joinu u GCC tabeli za v1–v6 je iz posebnog pokretanja bez VTune-a od 17. 11. Instrukcije po redu su Instructions Retired podijeljene brojem joinova i brojem redova (11 M). Za MSVC i GCC v7–v9 je broj joinova iz samog VTune pokretanja, a za GCC v1–v6 iz posebnog pokretanja, pa su ti približni (±5%) ([`docs/vtune_ponavljanja.csv`](docs/vtune_ponavljanja.csv)). Retiring, Bad Speculation i Memory Bound su % pipeline slotova, a DRAM i Store Bound % ciklusa.
+Paralelne verzije (16 niti; u zagradi ubrzanje prema v7 iz iste sesije):
 
-**Napomena za v8 i v9 (16 niti):** VTune sabira Clockticks i Instructions Retired svih niti. Instrukcije po redu su zato uporedive sa v1–v7, a CPI i ukupni Clockticks nisu: uključuju vrijeme svih 16 niti, od kojih po dvije dijele jezgru i sve čekaju istu memoriju. Zato je CPI ~1,8–2,0, iako je program ~3,3× brži od v7.
+| | v7-omp (v8) | v7-omp-simd (v9) | v5-omp (v10) | v5-omp-simd (v11) |
+|---|---|---|---|---|
+| GCC | 14,4 (3,2×) | 14,4 (3,2×) | **14,0 (3,2×)** | 14,4 (3,2×) |
+| MSVC | 14,1 (3,2×) | **13,5 (3,3×)** | 13,8 (3,3×) | 13,7 (3,3×) |
+
+U ovoj sesiji je v7 bila najbrža sekvencijalna verzija sa oba kompajlera, a razlika prema v5 (0,4% kod GCC-a, 4% kod MSVC-a) je u granicama šuma 5 pokretanja. U ranijoj sesiji od 8. 12. je GCC v7 čak bila sporija od v5 (49,1 prema 46,8 ms). Razlika v5/v7 od 2–4% je zato potvrđena tek sa 30 krugova (vidi [verziju 7](#7-radix-lanac-unroll-particionisanje-sa-unrollingom-po-4-reda)). Četiri paralelne verzije su unutar 1 ms jedna od druge, a „najbrža” se razlikuje po kompajleru, pa među njima nema pobjednika (vidi [v5-omp i v5-omp-simd](#10-i-11-radix-lanac-pool-openmp-v5-omp-i-v5-omp-simd)).
+
+Vrijeme po joinu u GCC tabeli za v1–v6 je iz posebnog pokretanja bez VTune-a od 17. 11. Instrukcije po redu su Instructions Retired podijeljene brojem joinova i brojem redova (11 M). Za MSVC i GCC v7–v11 je broj joinova iz samog VTune pokretanja, a za GCC v1–v6 iz posebnog pokretanja, pa su ti približni (±5%) ([`docs/vtune_ponavljanja.csv`](docs/vtune_ponavljanja.csv)). Retiring, Bad Speculation i Memory Bound su % pipeline slotova, a DRAM i Store Bound % ciklusa.
+
+**Napomena za paralelne verzije (16 niti):** VTune sabira Clockticks i Instructions Retired svih niti. CPI i ukupni Clockticks zato nisu uporedivi sa v1–v7: uključuju vrijeme svih 16 niti, od kojih po dvije dijele jezgru i sve čekaju istu memoriju. Zato je CPI ~1,6–2,0, iako je program ~3,2× brži od v7. Instrukcije po redu su samo približno uporedive: uključuju i instrukcije niti koje se vrte u petlji dok čekaju na barrieru OpenMP-a. Zato v5-omp kod MSVC-a ima 51,0 instrukcija po redu, a sekvencijalna v5 47,8 (vidi [v5-omp](#10-i-11-radix-lanac-pool-openmp-v5-omp-i-v5-omp-simd)).
 
 Prvo MSVC profiliranje je urađeno na bateriji: procesor je radio na ~1,5 GHz (5–8 milijardi ciklusa za ~3,9 s, umjesto ~13 milijardi za ~3,3 s), a naivni join je trajao 505 ms. Zato je ponovljeno na struji. Za VTune poređenja računar mora biti na struji i u istom režimu napajanja.
 
@@ -439,8 +535,9 @@ Prvo MSVC profiliranje je urađeno na bateriji: procesor je radio na ~1,5 GHz (5
 4. **Verzija 6 rješava DTLB, ali plaća grananjem.** Store Bound pada na 6% (MSVC: 1%), ali Bad Speculation raste na 18–19% i instrukcija po redu ima više (vidi [verziju 6](#6-radix-lanac-opt-write-combining-baferi)). Isto je sa oba kompajlera.
 5. **Verzija 7 je najbrža jednonitna verzija, sa oba kompajlera.** Ima najmanje instrukcija po redu, iako joj je CPI lošiji (vidi [verziju 7](#7-radix-lanac-unroll-particionisanje-sa-unrollingom-po-4-reda)).
 6. **GCC i MSVC su skoro izjednačeni.** Razlike u vremenu su 0–5%, bez pravila: GCC je brži za v1, v5, v6 i v7, a MSVC za v3 i v4. MSVC izvršava do ~30% više instrukcija u radix verzijama (osim v4, gdje je isto) (v5: 47,8 prema 37,6 po redu), ali ima bolji CPI (0,42 prema 0,48), pa to nadoknadi. Opet: broj instrukcija i CPI se moraju gledati zajedno.
-7. **U više niti usko grlo postaje RAM.** v8 i v9 sa 16 niti imaju DRAM Bound 17–26% (v7: ~3%), a "Memory Bandwidth" je kod v8 47–54% ciklusa. Niti čekaju propusnost memorije (vidi [verziju 8](#8-radix-lanac-openmp-verzija-7-u-više-niti)).
-8. **SIMD (v9) dodaje instrukcije bez dobitka.** 42,6–43,9 instrukcija po redu prema 35,3–37,4 kod v8, a vrijeme je isto (vidi [verziju 9](#9-radix-lanac-openmp--simd-verzija-8-sa-vektorizovanim-hashom)).
+7. **U više niti usko grlo postaje RAM.** Sve četiri paralelne verzije sa 16 niti imaju DRAM Bound 16–26% (v7: ~3%), a "Memory Bandwidth" je kod v7-omp 47–54% ciklusa. Niti čekaju propusnost memorije (vidi [v7-omp](#8-radix-lanac-openmp-verzija-7-u-više-niti)).
+8. **SIMD (v7-omp-simd, v5-omp-simd) dodaje instrukcije bez dobitka.** 42,6–49,1 instrukcija po redu prema 35,3–37,4 kod v7-omp, a vrijeme je isto (vidi [v7-omp-simd](#9-radix-lanac-openmp--simd-verzija-8-sa-vektorizovanim-hashom)). Store Bound je kod SIMD varijanti 25–31%, a kod ostalih 11–16%.
+9. **Bez unrollinga (v5-omp) se izvršava više instrukcija uz bolji CPI, a vrijeme je isto.** GCC 41,2 prema 37,4, MSVC 51,0 prema 35,3 instrukcija po redu; CPI 1,6–1,8 prema 1,8–2,0 (vidi [v5-omp](#10-i-11-radix-lanac-pool-openmp-v5-omp-i-v5-omp-simd)).
 
 CPI 0,25 je teoretski minimum za ovaj procesor (4 instrukcije po ciklusu). Za join, koji je po prirodi ograničen memorijom, CPI ~0,4–0,5 je dobar rezultat.
 
@@ -520,5 +617,6 @@ Write-combining (`--enable-swwc-part`) i prefetch su u njegovom kodu po zadanom 
 9. **Akademska referenca je blizu.** Balkesenov radix join (ETH Zürich) je sa jednom niti ~10% brži od naše verzije 5. Algoritam je isti, a razlika je u sitnim stvarima (hash bez množenja, bez checksum-a).
 10. **Efekat mikrooptimizacije zavisi od procesora i od B.** Unrolling particionisanja po 4 reda (verzija 7) je na Xeon serveru ubrzao raspodjelu ~20% pri B = 8. Na i7-11800H particionisanje ubrzava samo 3–6% pri B = 6–8, a pri B = 4 ga usporava 14–18%. Ukupno je v7 2–4% brža od v5 i najbrža je jednonitna verzija sa oba kompajlera (GCC 46,4 ms, MSVC 47,4 ms). Tako mala razlika se vidi tek u ponovljenim, naizmjeničnim mjerenjima: 3 pokretanja je nisu pokazala.
 11. **Kompajler malo mijenja.** GCC i MSVC daju vremena unutar 5% za sve verzije, iako MSVC izvršava i do ~30% više instrukcija. Za mjerenja je važnije stanje računara: na bateriji je isti program bio ~1,7× sporiji.
-12. **Više niti pomaže, ali ga ograničava memorija.** Verzija 8 (OpenMP, 8–16 niti) je ~3–3,5× brža od v7 (GCC 14,3 ms, MSVC 13,9 ms) i najbrža je verzija u projektu. Join po particijama skalira ~6×, ali particionisanje prestaje skalirati već na 4 niti (~2,7×), jer potroši propusnost RAM-a. Hyperthreading (8 → 16 niti) ukupno ne donosi ništa.
-13. **Vektorizacija pomaže samo kad je računanje usko grlo.** Verzija 9 vektorizuje računanje particija i hasha (oba kompajlera to potvrđuju), ali nije brža: sa jednom niti je 2–25% sporija, a sa 8–16 niti jednaka v8. Vrijeme odlazi na nasumične upise i obilazak lanaca, a SIMD verzija dodaje ~14–24% instrukcija.
+12. **Više niti pomaže, ali ga ograničava memorija.** Paralelne verzije (OpenMP, 8–16 niti) su ~3–3,5× brže od v7 (16 niti, 15. 12.: 13,5–14,4 ms) i najbrže su u projektu. Join po particijama skalira ~6×, ali particionisanje prestaje skalirati već na 4 niti (~2,7×), jer potroši propusnost RAM-a. Hyperthreading (8 → 16 niti) ukupno ne donosi ništa.
+13. **Vektorizacija pomaže samo kad je računanje usko grlo.** Verzija 9 vektorizuje računanje particija i hasha (oba kompajlera to potvrđuju), ali nije brža: sa jednom niti je 2–25% sporija, a sa 8–16 niti jednaka v8. Vrijeme odlazi na nasumične upise i obilazak lanaca, a SIMD verzija dodaje ~14–24% instrukcija. Isto važi za v5-omp-simd prema v5-omp.
+14. **Mikrooptimizacija iz jedne niti ne mora preživjeti paralelizaciju.** Unrolling particionisanja ubrzava jednonitnu verziju 2–4% (v7 prema v5), ali u paralelnoj verziji prednost nestaje: v5-omp i v7-omp su jednako brze (30 naizmjeničnih krugova: GCC 14,0 prema 14,0 ms, MSVC 13,6 prema 13,6 ms, bez dosljednog pobjednika). Sa jednom niti particionisanje ograničava latencija, a sa 8–16 niti propusnost memorije, koju unrolling ne mijenja. Važnije je da je memorija za particije zauzeta unaprijed (pool), a to imaju obje verzije.

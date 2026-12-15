@@ -5,13 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Radix join VTune poređenje</title>
 <!--
-  Vizuelno poredjenje VTune rezultata za svih 9 verzija joina, GCC i MSVC build.
+  Vizuelno poredjenje sekvencijalnih (v1-v7) i paralelnih verzija joina, GCC i MSVC build.
+  Paralelne verzije se prikazuju po bazi iz koje su nastale (fajlovi zadrzavaju stare brojeve):
+    v8 = v7-omp, v9 = v7-omp-simd, v10 = v5-omp, v11 = v5-omp-simd
   Samostalna stranica: otvara se dvoklikom, bez interneta i servera.
   Podaci su ugradjeni iz:
     docs/gcc/vtune_gcc_tigerlake.csv     (VTune metrike, GCC)
     docs/msvc/vtune_msvc_tigerlake.csv   (VTune metrike, MSVC)
     docs/vtune_ponavljanja.csv           (broj joinova u svakom VTune pokretanju)
-    docs/vrijeme_svih_tigerlake.csv       (vrijeme po joinu bez VTune-a, svih 18 programa u istoj sesiji)
+    docs/vrijeme_svih_tigerlake.csv      (vrijeme po joinu bez VTune-a, svih 22 programa u istoj sesiji)
   Nova mjerenja: zamijeni CSV-ove i sadrzaj <script type="text/csv"> blokova ispod.
 -->
 <style>
@@ -89,20 +91,42 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>Radix join: devet verzija u VTune-u, GCC i MSVC</h1>
-    <p class="lede">Najbrža je <b id="lead-name">—</b> sa <b id="lead-ms">—</b> ms po joinu (<span id="lead-komp">—</span>), <b id="lead-x">—</b>× brže od naivnog hash joina.</p>
-    <p class="meta">Intel Tiger Lake H (i7-11800H) · GCC 16.2 (MSYS2) -O2 i MSVC 19.44 (VS 2022 Build Tools) /O2 · R = 1 M, S = 10 M redova, B = 8 · VTune Microarchitecture Exploration, mjeri se samo join</p>
+    <h1>Radix join: sekvencijalne i paralelne verzije, GCC i MSVC</h1>
+    <p class="lede">Najbrža sekvencijalna je <b id="lead-seq-name">—</b> sa <b id="lead-seq-ms">—</b> ms po joinu, <b id="lead-seq-x">—</b>× brže od naivnog. Paralelne verzije (16 niti) su još <b id="lead-par-x">—</b>× brže: najbolja je <b id="lead-par-name">—</b> sa <b id="lead-par-ms">—</b> ms.</p>
+    <p class="meta">Intel Tiger Lake H (i7-11800H, 8 jezgri / 16 niti) · GCC 16.2 (MSYS2) -O2 i MSVC 19.44 (VS 2022 Build Tools) /O2 · R = 1 M, S = 10 M redova, B = 8 · VTune Microarchitecture Exploration, mjeri se samo join</p>
   </header>
 
   <section class="card" id="vrijeme">
-    <h2>Vrijeme po joinu, GCC prema MSVC</h2>
-    <p class="sub">Manje je bolje. Medijana 5 naizmjeničnih pokretanja po 3 s, bez VTune-a, svih 18 programa u istoj sesiji (na struji, Best performance). v1–v7 rade u jednoj niti, a v8 i v9 u 16 niti (OpenMP).</p>
+    <h2>Sekvencijalne verzije (v1–v7): vrijeme po joinu</h2>
+    <p class="sub">Manje je bolje. Jedna nit. Medijana 5 naizmjeničnih pokretanja po 3 s, bez VTune-a; svi programi su mjereni u istoj sesiji (na struji, Best performance).</p>
     <div class="keys">
       <span class="key"><i class="sw" style="background: var(--c1)"></i>GCC</span>
       <span class="key"><i class="sw" style="background: var(--c2)"></i>MSVC</span>
     </div>
     <div class="chart" id="ch-vrijeme"></div>
   </section>
+
+  <div class="grid">
+    <section class="card" id="par-v7">
+      <h2>v7 i njene paralelizacije</h2>
+      <p class="sub">v7 (jedna nit) prema v7-omp (OpenMP) i v7-omp-simd (OpenMP + SIMD hash), obje u 16 niti. U zagradi: ubrzanje prema v7 sa istim kompajlerom.</p>
+      <div class="keys">
+        <span class="key"><i class="sw" style="background: var(--c1)"></i>GCC</span>
+        <span class="key"><i class="sw" style="background: var(--c2)"></i>MSVC</span>
+      </div>
+      <div class="chart" id="ch-par-v7"></div>
+    </section>
+
+    <section class="card" id="par-v5">
+      <h2>v5 i njene paralelizacije</h2>
+      <p class="sub">Isto, ali od v5 (particionisanje bez unrollinga): v5-omp i v5-omp-simd, 16 niti. U zagradi: ubrzanje prema v5 sa istim kompajlerom.</p>
+      <div class="keys">
+        <span class="key"><i class="sw" style="background: var(--c1)"></i>GCC</span>
+        <span class="key"><i class="sw" style="background: var(--c2)"></i>MSVC</span>
+      </div>
+      <div class="chart" id="ch-par-v5"></div>
+    </section>
+  </div>
 
   <div class="bar">
     <div class="seg" role="group" aria-label="Kompajler za VTune grafikone">
@@ -127,7 +151,7 @@
 
     <section class="card" id="po-redu">
       <h2>Instrukcije i ciklusi po redu ulaza</h2>
-      <p class="sub">Koliko instrukcija procesor izvrši za jedan red (R + S) i koliko ciklusa to traje. Kad su ciklusi lijevo od instrukcija, CPI je manji od 1. Brojevi desno: instrukcije / ciklusi. Kod v8 i v9 (16 niti) su to zbirovi svih niti: instrukcije po redu su uporedive, a ciklusi su ukupno procesorsko vrijeme svih niti, ne trajanje.</p>
+      <p class="sub">Koliko instrukcija procesor izvrši za jedan red (R + S) i koliko ciklusa to traje. Kad su ciklusi lijevo od instrukcija, CPI je manji od 1. Brojevi desno: instrukcije / ciklusi. Kod paralelnih verzija (16 niti) su to zbirovi svih niti: instrukcije po redu su uporedive, a ciklusi su ukupno procesorsko vrijeme svih niti, ne trajanje.</p>
       <div class="keys">
         <span class="key"><i class="sw" style="background: var(--c1)"></i>Instrukcije po redu</span>
         <span class="key"><i class="sw" style="background: var(--c2)"></i>Ciklusi po redu</span>
@@ -156,10 +180,12 @@
     <summary>Kako je mjereno</summary>
     <ul>
       <li>VTune metrike su iz Microarchitecture Exploration analiza (<code>docs/gcc/*_summary.txt</code> i <code>docs/msvc/*_summary.txt</code>, izvučene u <code>vtune_gcc_tigerlake.csv</code> i <code>vtune_msvc_tigerlake.csv</code>). Generisanje podataka je isključeno ITT pauzom, pa VTune mjeri samo petlju joinova.</li>
-      <li>GCC v1–v6 su VTune rezultati od 17. 11. (isti kao u prethodnoj verziji stranice), a GCC v7–v9 i svih 9 MSVC su snimljeni 8. 12. na struji, u režimu Best performance.</li>
-      <li>v8 i v9 su višenitne (OpenMP, 16 niti, u VTune-u i u grafikonu vremena). VTune za njih sabira Clockticks i Instructions Retired svih niti. Instrukcije po redu su zato uporedive sa v1–v7, a ciklusi po redu i CPI nisu: oni uključuju vrijeme svih 16 niti, od kojih dvije dijele jednu jezgru i sve čekaju istu memoriju.</li>
+      <li>Paralelne verzije se u fajlovima zovu po starim brojevima: v7-omp = <code>v8_radix_lanac_omp</code>, v7-omp-simd = <code>v9_radix_lanac_omp_simd</code>, v5-omp = <code>v10_radix_lanac_pool_omp</code>, v5-omp-simd = <code>v11_radix_lanac_pool_omp_simd</code>.</li>
+      <li>GCC v1–v6 su VTune rezultati od 17. 11., a GCC v7, v7-omp i v7-omp-simd i sve MSVC verzije su snimljeni 8. 12. na struji, u režimu Best performance. v5-omp i v5-omp-simd su profilisane 15. 12.</li>
+      <li>Vremena po joinu (prva tri grafikona) su iz jedne sesije od 15. 12. u kojoj je svih 22 programa (11 verzija × 2 kompajlera) mjereno naizmjenično.</li>
+      <li>Paralelne verzije su višenitne (OpenMP, 16 niti, u VTune-u i u grafikonima vremena). VTune za njih sabira Clockticks i Instructions Retired svih niti. Instrukcije po redu su zato uporedive sa v1–v7, a ciklusi po redu i CPI nisu: oni uključuju vrijeme svih 16 niti, od kojih dvije dijele jednu jezgru i sve čekaju istu memoriju.</li>
       <li>Instrukcije i ciklusi po redu dijele VTune brojače brojem joinova iz istog VTune pokretanja (<code>docs/vtune_ponavljanja.csv</code>); za GCC v1–v6 je to broj iz posebnog pokretanja bez VTune-a od 17. 11., pa su ti približni (oko ±5%).</li>
-      <li>Grafikon vremena koristi nova mjerenja (oba kompajlera u istoj sesiji), a ne vremena od 17. 11. Stara GCC vremena su sačuvana u <code>docs/gcc/vrijeme_gcc_tigerlake.csv</code>.</li>
+      <li>Stara GCC vremena od 17. 11. su sačuvana u <code>docs/gcc/vrijeme_gcc_tigerlake.csv</code>.</li>
       <li>VTune mjeri top-down kategorije multipleksiranjem brojača, pa im zbir ne mora biti 100 %. Grafikon ih preračunava na 100 %, a tooltip pokazuje i izmjerene vrijednosti. MUX pouzdanost ispod 0,9 znači manje pouzdane metrike.</li>
     </ul>
   </details>
@@ -176,6 +202,8 @@ v6_radix_lanac_opt,v6 radix lanac opt,13158300000,30981000000,0.425,0.972,45.0,6
 v7_radix_lanac_unroll,v7 radix lanac unroll,13050200000,23811900000,0.548,0.99,35.7,2,1.1,61.1,39.5,21.6,4.8,15.4,0.8,3.2,28.8,35.7,0
 v8_radix_lanac_omp,v8 radix lanac omp (16 niti),162791700000,83156500000,1.958,1,18.2,6.1,7.8,67.9,50.7,17.3,14.9,24,0.4,19.4,15.7,21.8,7.8
 v9_radix_lanac_omp_simd,v9 radix lanac omp simd (16 niti),163670300000,92331200000,1.773,0.992,22.6,8.3,0.6,68.5,45.4,23.1,8.5,6.3,2.1,26.3,31.1,20.4,0.6
+v10_radix_lanac_pool_omp,v10 radix lanac pool omp (16 niti),164847900000,91190400000,1.808,0.989,20.5,6.2,1.6,71.7,52.9,18.8,19.9,22.2,0.3,18.5,14,23.7,1.6
+v11_radix_lanac_pool_omp_simd,v11 radix lanac pool omp simd (16 niti),164068200000,102936500000,1.594,0.99,24,7.7,2.7,65.7,43.1,22.5,10.9,5.9,3,23.8,29.9,21,2.7
 </script>
 <script type="text/csv" id="csv-vtune-msvc">
 verzija,naziv,clockticks,instructions,cpi,mux,retiring,frontend,bad_spec,backend,memory_bound,core_bound,l1_bound,l2_bound,l3_bound,dram_bound,store_bound,dtlb_store,branch_mispredict
@@ -188,6 +216,8 @@ v6_radix_lanac_opt,v6 radix lanac opt,12923700000,30619900000,0.422,0.992,43.8,6
 v7_radix_lanac_unroll,v7 radix lanac unroll,12903000000,26383300000,0.489,0.99,42.1,3.1,1.3,53.5,33,20.5,4.6,15.9,0.1,2.8,28.6,40.4,0
 v8_radix_lanac_omp,v8 radix lanac omp (16 niti),152135800000,83204800000,1.828,0.977,21.2,6.9,11.8,60.1,43.3,16.9,14,23.6,0.2,17.1,12.9,19.9,11.8
 v9_radix_lanac_omp_simd,v9 radix lanac omp simd (16 niti),184660100000,100546800000,1.837,0.996,23.3,9.3,2,65.4,41.6,23.8,10.5,11.9,2.7,19.3,24.6,21.2,2
+v10_radix_lanac_pool_omp,v10 radix lanac pool omp (16 niti),180800700000,111161300000,1.626,0.997,25.6,9.3,1.2,63.8,43.3,20.4,12.9,22.5,0,16.5,11.1,18.9,1.2
+v11_radix_lanac_pool_omp_simd,v11 radix lanac pool omp simd (16 niti),186143600000,111688000000,1.667,0.992,24.8,9.3,2.3,63.6,40.2,23.4,9.3,11.9,2,19.3,25,20,2.3
 </script>
 <script type="text/csv" id="csv-ponavljanja">
 kompajler,verzija,ponavljanja,izvor
@@ -209,27 +239,35 @@ gcc,v8_radix_lanac_omp,202,VTune pokretanje 8. 12. (16 niti)
 gcc,v9_radix_lanac_omp_simd,197,VTune pokretanje 8. 12. (16 niti)
 msvc,v8_radix_lanac_omp,214,VTune pokretanje 8. 12. (16 niti)
 msvc,v9_radix_lanac_omp_simd,208,VTune pokretanje 8. 12. (16 niti)
+gcc,v10_radix_lanac_pool_omp,201,VTune pokretanje 15. 12. (16 niti)
+gcc,v11_radix_lanac_pool_omp_simd,196,VTune pokretanje 15. 12. (16 niti)
+msvc,v10_radix_lanac_pool_omp,198,VTune pokretanje 15. 12. (16 niti)
+msvc,v11_radix_lanac_pool_omp_simd,207,VTune pokretanje 15. 12. (16 niti)
 </script>
 <script type="text/csv" id="csv-vrijeme">
 kompajler,verzija,naziv,ms,min_ms,max_ms,pokretanja
-gcc,v1_naivni,v1 naivni,231.7,225.8,253.9,5
-gcc,v2_radix_cvorovi,v2 radix čvorovi,110.8,106.6,112.3,5
-gcc,v3_radix_lanac,v3 radix lanac,63.2,62.5,72.5,5
-gcc,v4_radix_csr,v4 radix CSR,68.1,66.9,78.6,5
-gcc,v5_radix_lanac_pool,v5 radix lanac pool,46.8,46.4,52.8,5
-gcc,v6_radix_lanac_opt,v6 radix lanac opt,49.2,48.2,56.0,5
-gcc,v7_radix_lanac_unroll,v7 radix lanac unroll,49.1,46.1,52.5,5
-gcc,v8_radix_lanac_omp,v8 radix lanac omp (16 niti),14.3,14.0,17.2,5
-gcc,v9_radix_lanac_omp_simd,v9 radix lanac omp simd (16 niti),14.4,14.3,16.0,5
-msvc,v1_naivni,v1 naivni,251.0,244.6,340.7,5
-msvc,v2_radix_cvorovi,v2 radix čvorovi,106.6,105.6,115.9,5
-msvc,v3_radix_lanac,v3 radix lanac,62.4,61.1,64.3,5
-msvc,v4_radix_csr,v4 radix CSR,65.4,65.3,68.1,5
-msvc,v5_radix_lanac_pool,v5 radix lanac pool,47.4,47.3,48.3,5
-msvc,v6_radix_lanac_opt,v6 radix lanac opt,50.3,49.6,53.3,5
-msvc,v7_radix_lanac_unroll,v7 radix lanac unroll,46.5,45.6,48.7,5
-msvc,v8_radix_lanac_omp,v8 radix lanac omp (16 niti),13.9,13.7,15.9,5
-msvc,v9_radix_lanac_omp_simd,v9 radix lanac omp simd (16 niti),14.3,13.6,14.6,5
+gcc,v1_naivni,v1 naivni,233.3,222.5,257.3,5
+gcc,v2_radix_cvorovi,v2 radix čvorovi,106.9,105.9,107.3,5
+gcc,v3_radix_lanac,v3 radix lanac,63.1,62.6,69.9,5
+gcc,v4_radix_csr,v4 radix CSR,68.5,67.3,69.0,5
+gcc,v5_radix_lanac_pool,v5 radix lanac pool,45.6,44.7,46.8,5
+gcc,v6_radix_lanac_opt,v6 radix lanac opt,47.5,47.1,49.2,5
+gcc,v7_radix_lanac_unroll,v7 radix lanac unroll,45.4,44.0,47.6,5
+gcc,v8_radix_lanac_omp,v7-omp (16 niti),14.4,14.0,15.3,5
+gcc,v9_radix_lanac_omp_simd,v7-omp-simd (16 niti),14.4,14.2,14.7,5
+gcc,v10_radix_lanac_pool_omp,v5-omp (16 niti),14.0,14.0,14.4,5
+gcc,v11_radix_lanac_pool_omp_simd,v5-omp-simd (16 niti),14.4,14.3,15.1,5
+msvc,v1_naivni,v1 naivni,250.2,242.2,259.8,5
+msvc,v2_radix_cvorovi,v2 radix čvorovi,105.8,105.1,108.1,5
+msvc,v3_radix_lanac,v3 radix lanac,61.8,61.3,62.9,5
+msvc,v4_radix_csr,v4 radix CSR,68.1,65.4,68.3,5
+msvc,v5_radix_lanac_pool,v5 radix lanac pool,46.9,46.2,48.7,5
+msvc,v6_radix_lanac_opt,v6 radix lanac opt,49.1,48.1,51.2,5
+msvc,v7_radix_lanac_unroll,v7 radix lanac unroll,45.2,44.6,48.6,5
+msvc,v8_radix_lanac_omp,v7-omp (16 niti),14.1,13.6,15.2,5
+msvc,v9_radix_lanac_omp_simd,v7-omp-simd (16 niti),13.5,13.5,14.0,5
+msvc,v10_radix_lanac_pool_omp,v5-omp (16 niti),13.8,13.6,13.9,5
+msvc,v11_radix_lanac_pool_omp_simd,v5-omp-simd (16 niti),13.7,13.5,14.2,5
 </script>
 
 <script>
@@ -240,6 +278,20 @@ msvc,v9_radix_lanac_omp_simd,v9 radix lanac omp simd (16 niti),14.3,13.6,14.6,5
   const f0 = nf(0), f1 = nf(1), f2 = nf(2), f3 = nf(3);
   const KOMP = { gcc: 'GCC', msvc: 'MSVC' };
 
+  // Redoslijed prikaza i prikazna imena. Paralelne verzije se zovu po bazi iz koje su
+  // nastale; fajlovi (exe, CSV, sazeci) zadrzavaju stare brojeve v8-v11.
+  const REDOSLIJED = ['v1_naivni', 'v2_radix_cvorovi', 'v3_radix_lanac', 'v4_radix_csr', 'v5_radix_lanac_pool',
+    'v6_radix_lanac_opt', 'v7_radix_lanac_unroll', 'v8_radix_lanac_omp', 'v9_radix_lanac_omp_simd',
+    'v10_radix_lanac_pool_omp', 'v11_radix_lanac_pool_omp_simd'];
+  const PRIKAZ = {
+    v8_radix_lanac_omp: 'v7-omp (16 niti)',
+    v9_radix_lanac_omp_simd: 'v7-omp-simd (16 niti)',
+    v10_radix_lanac_pool_omp: 'v5-omp (16 niti)',
+    v11_radix_lanac_pool_omp_simd: 'v5-omp-simd (16 niti)'
+  };
+  const SEKV = REDOSLIJED.slice(0, 7);
+  const PAR = REDOSLIJED.slice(7);
+
   function csv(id) {
     const lines = document.getElementById(id).textContent.trim().split(/\r?\n/);
     const head = lines[0].split(',');
@@ -247,28 +299,32 @@ msvc,v9_radix_lanac_omp_simd,v9 radix lanac omp simd (16 niti),14.3,13.6,14.6,5
       const c = l.split(',');
       const o = {};
       head.forEach((h, i) => { const v = c[i]; o[h] = v !== '' && !isNaN(+v) ? +v : v; });
+      if (PRIKAZ[o.verzija]) o.naziv = PRIKAZ[o.verzija];
       return o;
-    }).sort((a, b) => a.verzija.localeCompare(b.verzija));
+    }).sort((a, b) => REDOSLIJED.indexOf(a.verzija) - REDOSLIJED.indexOf(b.verzija));
   }
   const vtune = { gcc: csv('csv-vtune-gcc'), msvc: csv('csv-vtune-msvc') };
   const ponavljanja = csv('csv-ponavljanja');
   const vrijemeSve = csv('csv-vrijeme');
 
   // vrijeme: jedan red po verziji, sa gcc i msvc vrijednostima
-  const verzije = [...new Set(vrijemeSve.map((r) => r.verzija))].sort();
-  const vrijeme = verzije.map((v) => {
+  const vrijemeRed = (v) => {
     const g = vrijemeSve.find((r) => r.verzija === v && r.kompajler === 'gcc');
     const m = vrijemeSve.find((r) => r.verzija === v && r.kompajler === 'msvc');
-    return { verzija: v, naziv: (g || m).naziv, gcc: g, msvc: m };
-  });
-  let najbrza = null;
-  for (const r of vrijemeSve) if (!najbrza || r.ms < najbrza.ms) najbrza = r;
-  const naivni = vrijemeSve.find((r) => r.verzija === 'v1_naivni' && r.kompajler === najbrza.kompajler);
-
-  document.getElementById('lead-name').textContent = najbrza.naziv;
-  document.getElementById('lead-ms').textContent = f1.format(najbrza.ms);
-  document.getElementById('lead-komp').textContent = KOMP[najbrza.kompajler];
-  document.getElementById('lead-x').textContent = naivni ? f1.format(naivni.ms / najbrza.ms) : '—';
+    return g || m ? { verzija: v, naziv: (g || m).naziv, gcc: g, msvc: m } : null;
+  };
+  const najbrza = (lista) => vrijemeSve.filter((r) => lista.includes(r.verzija)).reduce((a, r) => (!a || r.ms < a.ms ? r : a), null);
+  const nSeq = najbrza(SEKV), nPar = najbrza(PAR);
+  const ms = (v, k) => (vrijemeSve.find((r) => r.verzija === v && r.kompajler === k) || {}).ms;
+  const postavi = (id, t) => { document.getElementById(id).textContent = t; };
+  postavi('lead-seq-name', `${nSeq.naziv} (${KOMP[nSeq.kompajler]})`);
+  postavi('lead-seq-ms', f1.format(nSeq.ms));
+  postavi('lead-seq-x', f1.format(ms('v1_naivni', nSeq.kompajler) / nSeq.ms));
+  if (nPar) {
+    postavi('lead-par-name', `${nPar.naziv}, ${KOMP[nPar.kompajler]}`);
+    postavi('lead-par-ms', f1.format(nPar.ms));
+    postavi('lead-par-x', f1.format(nSeq.ms / nPar.ms));
+  }
 
   const KAT = [['Retiring', 'retiring'], ['Front-End Bound', 'frontend'], ['Bad Speculation', 'bad_spec'], ['Back-End Bound', 'backend']];
   function izvedeno(komp) {
@@ -371,29 +427,45 @@ msvc,v9_radix_lanac_omp_simd,v9 radix lanac omp simd (16 niti),14.3,13.6,14.6,5
   }
 
   // ---------- grafikoni ----------
-  function crtajVrijeme() {
-    const box = document.getElementById('ch-vrijeme');
-    const max = niceMax(Math.max(...vrijemeSve.map((r) => r.ms)));
+  // Grafikon vremena za zadanu listu verzija. Ako je zadana baza, uz vrijeme svake
+  // ostale verzije pise i ubrzanje prema bazi (isti kompajler).
+  function crtajVrijeme(boxId, lista, label, baza) {
+    const box = document.getElementById(boxId);
+    const redovi = lista.map(vrijemeRed).filter(Boolean);
+    const sve = redovi.flatMap((r) => [r.gcc, r.msvc]).filter(Boolean);
+    const max = niceMax(Math.max(...sve.map((r) => r.ms)));
+    const ubrzanje = (r, k) => (baza && r.verzija !== baza && r[k] ? ms(baza, k) / r[k].ms : null);
+    const tekst = (r, k) => {
+      const u = ubrzanje(r, k);
+      return f1.format(r[k].ms) + ' ms' + (u ? ` (${f1.format(u)}×)` : '');
+    };
+    const tekstovi = redovi.flatMap((r) => ['gcc', 'msvc'].filter((k) => r[k]).map((k) => tekst(r, k)));
     const lab = (r) => (r ? f1.format(r.ms) : '—');
-    const f = frame(box, vrijeme, 'Vrijeme po joinu u milisekundama, GCC i MSVC, za devet verzija', {
-      band: 48, max, valTexts: vrijemeSve.map((r) => f1.format(r.ms) + ' ms'), valPad: 10, tickFmt: (v) => f0.format(v), axisLabel: 'ms po joinu'
+    const f = frame(box, redovi, label, {
+      band: 48, max, valTexts: tekstovi, valPad: 10, tickFmt: (v) => f0.format(v), axisLabel: 'ms po joinu'
     });
-    vrijeme.forEach((r, i) => {
+    redovi.forEach((r, i) => {
       const h = 16, y0 = f.yOf(i) + 7;
       [['gcc', 'var(--c1)'], ['msvc', 'var(--c2)']].forEach(([k, boja], j) => {
         const m = r[k];
         if (!m) return;
         const y = y0 + j * (h + 2);
         el('path', { d: barRight(f.x(0), f.x(m.ms), y, h, 3), fill: boja }, f.svg);
-        el('text', { class: 't-val', x: f.x(m.ms) + 6, y: y + h / 2, dy: '0.35em' }, f.svg, f1.format(m.ms) + ' ms');
+        el('text', { class: 't-val', x: f.x(m.ms) + 6, y: y + h / 2, dy: '0.35em' }, f.svg, tekst(r, k));
       });
-      hit(f, i, (ev) => f.tip.show(ev, r.naziv, [
+      const red = [
         ['GCC, ms po joinu', lab(r.gcc)],
         ['MSVC, ms po joinu', lab(r.msvc)],
         ['MSVC / GCC', r.gcc && r.msvc ? f2.format(r.msvc.ms / r.gcc.ms) + '×' : '—'],
         ['GCC, raspon 5 pokretanja', r.gcc ? `${f1.format(r.gcc.min_ms)}–${f1.format(r.gcc.max_ms)}` : '—'],
         ['MSVC, raspon 5 pokretanja', r.msvc ? `${f1.format(r.msvc.min_ms)}–${f1.format(r.msvc.max_ms)}` : '—']
-      ]));
+      ];
+      if (baza && r.verzija !== baza) {
+        const ime = vrijemeRed(baza).naziv;
+        red.push([`GCC, ubrzanje prema ${ime}`, r.gcc ? f2.format(ubrzanje(r, 'gcc')) + '×' : '—']);
+        red.push([`MSVC, ubrzanje prema ${ime}`, r.msvc ? f2.format(ubrzanje(r, 'msvc')) + '×' : '—']);
+      }
+      hit(f, i, (ev) => f.tip.show(ev, r.naziv, red));
     });
   }
 
@@ -466,8 +538,8 @@ msvc,v9_radix_lanac_omp_simd,v9 radix lanac omp simd (16 niti),14.3,13.6,14.6,5
   }
 
   const META = {
-    gcc: 'GCC 16.2 (MSYS2 UCRT64) -O2, v8 i v9 sa -fopenmp. v1–v6 profilisani 17. 11., v7–v9 8. 12. v8 i v9: 16 niti.',
-    msvc: 'MSVC 19.44 (VS 2022 Build Tools) /O2, v8 /openmp, v9 /openmp:experimental. Svih 9 profilisano 8. 12., na struji, Best performance. v8 i v9: 16 niti.'
+    gcc: 'GCC 16.2 (MSYS2 UCRT64) -O2, paralelne verzije sa -fopenmp, 16 niti. v1–v6 profilisani 17. 11., v7, v7-omp i v7-omp-simd 8. 12., v5-omp i v5-omp-simd 15. 12.',
+    msvc: 'MSVC 19.44 (VS 2022 Build Tools) /O2, -omp verzije /openmp, -omp-simd /openmp:experimental, 16 niti. Profilisano 8. 12. (v5-omp i v5-omp-simd 15. 12.), na struji, Best performance.'
   };
   let komp = 'gcc';
   function crtajKomp() {
@@ -483,7 +555,14 @@ msvc,v9_radix_lanac_omp_simd,v9 radix lanac omp simd (16 niti),14.3,13.6,14.6,5
     crtajKomp();
   }));
 
-  function sve() { crtajVrijeme(); crtajKomp(); }
+  function sve() {
+    crtajVrijeme('ch-vrijeme', SEKV, 'Vrijeme po joinu u milisekundama, GCC i MSVC, sekvencijalne verzije v1 do v7');
+    crtajVrijeme('ch-par-v7', ['v7_radix_lanac_unroll', 'v8_radix_lanac_omp', 'v9_radix_lanac_omp_simd'],
+      'Vrijeme po joinu, v7 prema v7-omp i v7-omp-simd', 'v7_radix_lanac_unroll');
+    crtajVrijeme('ch-par-v5', ['v5_radix_lanac_pool', 'v10_radix_lanac_pool_omp', 'v11_radix_lanac_pool_omp_simd'],
+      'Vrijeme po joinu, v5 prema v5-omp i v5-omp-simd', 'v5_radix_lanac_pool');
+    crtajKomp();
+  }
   sve();
   let cekanje;
   new ResizeObserver(() => { clearTimeout(cekanje); cekanje = setTimeout(sve, 60); }).observe(document.querySelector('.wrap'));
