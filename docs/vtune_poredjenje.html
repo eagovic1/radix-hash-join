@@ -14,6 +14,8 @@
     docs/msvc/vtune_msvc_tigerlake.csv   (VTune metrike, MSVC)
     docs/vtune_ponavljanja.csv           (broj joinova u svakom VTune pokretanju)
     docs/vrijeme_svih_tigerlake.csv      (vrijeme po joinu bez VTune-a, svih 22 programa u istoj sesiji)
+    docs/analiza_omp/sazetak.csv         (Amdahl: v5-omp po fazama za 1-16 niti, cisto racunanje i takt;
+                                          samo redovi modova faze, propusnost/racunanje i takt)
   Nova mjerenja: zamijeni CSV-ove i sadrzaj <script type="text/csv"> blokova ispod.
 -->
 <style>
@@ -86,6 +88,12 @@
   .seg button[aria-pressed="true"] { background: var(--text); color: var(--panel); font-weight: 600; }
   .bar .meta { max-width: 70ch; }
   :focus-visible { outline: 2px solid var(--c1); outline-offset: 2px; }
+  .card h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .pod { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .pod-red { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+  .seg.mali button { font-size: 13px; padding: 4px 12px; }
+  .chart .x-hair { stroke: var(--muted); stroke-width: 1; pointer-events: none; }
+  .sub b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -128,8 +136,53 @@
     </section>
   </div>
 
+  <section class="card" id="amdahl">
+    <h2>Amdahlov zakon: zašto v5-omp sa 16 niti daje samo ~3,3×</h2>
+    <p class="sub">U jednoj niti se izvršava samo <b id="am-s">—</b> vremena (prefiksni zbir u <code>omp single</code> i alokacija prije regije). Uz to bi Amdahlov zakon dao <b id="am-pred">—</b> sa 16 niti, a izmjereno je <b id="am-gcc">—</b> (GCC) i <b id="am-msvc">—</b> (MSVC). Ubrzanje ne ograničava serijski kod, nego propusnost RAM-a pri particionisanju. Detalji su u <code>ANALIZA_OMP.md</code>.</p>
+    <div class="grid">
+      <div class="pod">
+        <h3>Ubrzanje cijelog joina prema broju niti</h3>
+        <div class="keys">
+          <span class="key"><i class="sw" style="background: var(--c1)"></i>GCC, izmjereno</span>
+          <span class="key"><i class="sw" style="background: var(--c2)"></i>MSVC, izmjereno</span>
+          <span class="key"><svg width="18" height="10" aria-hidden="true"><line x1="0" x2="18" y1="5" y2="5" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 3"/></svg>Amdahl (izmjereni serijski dio)</span>
+          <span class="key"><svg width="18" height="10" aria-hidden="true"><line x1="0" x2="18" y1="5" y2="5" stroke="var(--muted)" stroke-width="2" stroke-dasharray="1 3" stroke-linecap="round"/></svg>granica ovog računara</span>
+        </div>
+        <div class="chart" id="ch-amdahl"></div>
+      </div>
+      <div class="pod">
+        <div class="pod-red">
+          <h3>Ubrzanje po fazama</h3>
+          <div class="seg mali" role="group" aria-label="Kompajler za ubrzanje po fazama" id="faze-seg">
+            <button type="button" data-komp="gcc" aria-pressed="true">GCC</button>
+            <button type="button" data-komp="msvc" aria-pressed="false">MSVC</button>
+          </div>
+        </div>
+        <div class="keys">
+          <span class="key"><i class="sw" style="background: var(--c0)"></i>join po particijama</span>
+          <span class="key"><i class="sw" style="background: var(--c3)"></i>particionisanje R i S</span>
+          <span class="key"><svg width="18" height="10" aria-hidden="true"><line x1="0" x2="18" y1="5" y2="5" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 3"/></svg>čisto računanje (granica procesora)</span>
+          <span class="key"><svg width="18" height="10" aria-hidden="true"><line x1="0" x2="18" y1="5" y2="5" stroke="var(--muted)" stroke-width="2" stroke-dasharray="1 3" stroke-linecap="round"/></svg>granica RAM-a za particionisanje</span>
+        </div>
+        <div class="chart" id="ch-faze"></div>
+      </div>
+    </div>
+    <p class="sub">Ubrzanje je mjereno prema v5-omp sa 1 niti (isti kod i prevod). Particionisanje čini 69% vremena sa 1 niti i staje na ~2,7× već sa 4 niti, jer čitanje iz RAM-a dostiže 45–50 GB/s. Join po particijama skalira ~5,8×, blizu granice procesora za čisto računanje (8 jezgri, hyperthreading, takt pada sa 4,5 na 4,15 GHz). Karp–Flattova metrika <i>e</i> je eksperimentalno određen serijski dio: raste sa brojem niti, pa ubrzanje koči zajednički resurs (memorija), a ne fiksni serijski kod.</p>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Niti</th><th>GCC ms</th><th>GCC ubrzanje</th><th>GCC efikasnost</th><th>GCC Karp–Flatt e</th>
+            <th>MSVC ms</th><th>MSVC ubrzanje</th><th>MSVC efikasnost</th><th>MSVC Karp–Flatt e</th>
+          </tr>
+        </thead>
+        <tbody id="am-tabela"></tbody>
+      </table>
+    </div>
+  </section>
+
   <div class="bar">
-    <div class="seg" role="group" aria-label="Kompajler za VTune grafikone">
+    <div class="seg" role="group" aria-label="Kompajler za VTune grafikone" id="komp-seg">
       <button type="button" data-komp="gcc" aria-pressed="true">GCC</button>
       <button type="button" data-komp="msvc" aria-pressed="false">MSVC</button>
     </div>
@@ -185,6 +238,7 @@
       <li>Vremena po joinu (prva tri grafikona) su iz jedne sesije od 15. 12. u kojoj je svih 22 programa (11 verzija × 2 kompajlera) mjereno naizmjenično.</li>
       <li>Paralelne verzije su višenitne (OpenMP, 16 niti, u VTune-u i u grafikonima vremena). VTune za njih sabira Clockticks i Instructions Retired svih niti. Instrukcije po redu su zato uporedive sa v1–v7, a ciklusi po redu i CPI nisu: oni uključuju vrijeme svih 16 niti, od kojih dvije dijele jednu jezgru i sve čekaju istu memoriju.</li>
       <li>Instrukcije i ciklusi po redu dijele VTune brojače brojem joinova iz istog VTune pokretanja (<code>docs/vtune_ponavljanja.csv</code>); za GCC v1–v6 je to broj iz posebnog pokretanja bez VTune-a od 17. 11., pa su ti približni (oko ±5%).</li>
+      <li>Amdahlov zakon je iz programa <code>analiza_omp.cpp</code> (15. 12., na struji): v5-omp za 1–16 niti, medijana 15 naizmjeničnih krugova (u svakom medijana 5 poziva), podaci u <code>docs/analiza_omp/sazetak.csv</code>. Serijski dio je izmjeren vremenskim oznakama u kopiji funkcije particionisanja. Granice (≈ 3,9× za cijeli join, ≈ 3,2× za particionisanje) su izračunate u <code>ANALIZA_OMP.md</code> iz GCC propusnosti RAM-a (čitanje 44,5 GB/s, kopiranje običnim upisima 22,7 GB/s), jer i particionisanje piše običnim upisima. Čisto računanje je <code>sqrt + sin</code> nad 1 M brojeva (primjer 14 iz laboratorijske vježbe 2).</li>
       <li>Stara GCC vremena od 17. 11. su sačuvana u <code>docs/gcc/vrijeme_gcc_tigerlake.csv</code>.</li>
       <li>VTune mjeri top-down kategorije multipleksiranjem brojača, pa im zbir ne mora biti 100 %. Grafikon ih preračunava na 100 %, a tooltip pokazuje i izmjerene vrijednosti. MUX pouzdanost ispod 0,9 znači manje pouzdane metrike.</li>
     </ul>
@@ -268,6 +322,155 @@ msvc,v8_radix_lanac_omp,v7-omp (16 niti),14.1,13.6,15.2,5
 msvc,v9_radix_lanac_omp_simd,v7-omp-simd (16 niti),13.5,13.5,14.0,5
 msvc,v10_radix_lanac_pool_omp,v5-omp (16 niti),13.8,13.6,13.9,5
 msvc,v11_radix_lanac_pool_omp_simd,v5-omp-simd (16 niti),13.7,13.5,14.2,5
+</script>
+<script type="text/csv" id="csv-amdahl">
+kompajler,mod,niti,varijanta,metrika,medijana,min,max
+gcc,faze,0,v5,part_R,2.0137,1.8727,2.1947
+gcc,faze,0,v5,part_S,29.4442,28.6149,31.4866
+gcc,faze,0,v5,join,13.6627,13.351,13.9904
+gcc,faze,1,v5omp,ukupno,44.9848,44.0413,50.273
+gcc,faze,1,v5omp,part_R,2.6277,2.5951,3.6395
+gcc,faze,1,v5omp,part_S,28.5673,27.9411,33.6043
+gcc,faze,1,v5omp,part_S_prije_regije,0.0007,0.0004,0.0021
+gcc,faze,1,v5omp,part_S_prefiks,0.0003,0.0003,0.0005
+gcc,faze,1,v5omp,part_R_prefiks,0.0003,0.0003,0.0004
+gcc,faze,1,v5omp,part_R_prije_regije,0.0009,0.0007,0.0017
+gcc,faze,1,v5omp,join,13.4285,13.3133,15.688
+gcc,faze,2,v5omp,ukupno,24.8551,24.2294,41.294
+gcc,faze,2,v5omp,part_R,1.4837,1.4218,2.279
+gcc,faze,2,v5omp,part_S,15.912,15.7756,23.1547
+gcc,faze,2,v5omp,part_S_prije_regije,0.0009,0.0007,0.0011
+gcc,faze,2,v5omp,part_S_prefiks,0.0006,0.0006,0.0008
+gcc,faze,2,v5omp,part_R_prefiks,0.0006,0.0005,0.0007
+gcc,faze,2,v5omp,part_R_prije_regije,0.001,0.0008,0.0017
+gcc,faze,2,v5omp,join,6.9777,6.7569,14.6571
+gcc,faze,4,v5omp,ukupno,15.7757,15.3039,23.0021
+gcc,faze,4,v5omp,part_R,1.0242,0.8676,1.3972
+gcc,faze,4,v5omp,part_S,10.7976,10.5001,14.0099
+gcc,faze,4,v5omp,part_S_prije_regije,0.0011,0.001,0.0014
+gcc,faze,4,v5omp,part_S_prefiks,0.0011,0.001,0.0012
+gcc,faze,4,v5omp,part_R_prefiks,0.0011,0.001,0.0012
+gcc,faze,4,v5omp,part_R_prije_regije,0.0016,0.0012,0.0026
+gcc,faze,4,v5omp,join,3.7796,3.5989,7.6525
+gcc,faze,6,v5omp,ukupno,14.5234,13.68,19.9975
+gcc,faze,6,v5omp,part_R,0.9446,0.8351,1.1348
+gcc,faze,6,v5omp,part_S,10.3259,9.9856,12.5925
+gcc,faze,6,v5omp,part_S_prije_regije,0.0013,0.0009,0.0019
+gcc,faze,6,v5omp,part_S_prefiks,0.0016,0.0015,0.0019
+gcc,faze,6,v5omp,part_R_prefiks,0.0016,0.0014,0.0018
+gcc,faze,6,v5omp,part_R_prije_regije,0.0017,0.0011,0.0027
+gcc,faze,6,v5omp,join,2.8515,2.6871,5.4871
+gcc,faze,8,v5omp,ukupno,14.5985,13.2805,17.3952
+gcc,faze,8,v5omp,part_R,0.9208,0.7719,1.1933
+gcc,faze,8,v5omp,part_S,10.4472,10.0496,12.2359
+gcc,faze,8,v5omp,part_S_prije_regije,0.0014,0.0011,0.0017
+gcc,faze,8,v5omp,part_S_prefiks,0.0021,0.0019,0.0023
+gcc,faze,8,v5omp,part_R_prefiks,0.0021,0.0016,0.0025
+gcc,faze,8,v5omp,part_R_prije_regije,0.0021,0.0016,0.003
+gcc,faze,8,v5omp,join,2.3961,2.2912,4.2653
+gcc,faze,12,v5omp,ukupno,14.0986,13.3977,16.668
+gcc,faze,12,v5omp,part_R,0.85,0.7008,0.9305
+gcc,faze,12,v5omp,part_S,10.5207,10.2196,12.4472
+gcc,faze,12,v5omp,part_S_prije_regije,0.0017,0.0014,0.002
+gcc,faze,12,v5omp,part_S_prefiks,0.0032,0.0028,0.0038
+gcc,faze,12,v5omp,part_R_prefiks,0.0033,0.003,0.0038
+gcc,faze,12,v5omp,part_R_prije_regije,0.0024,0.002,0.003
+gcc,faze,12,v5omp,join,2.4618,2.2588,2.9819
+gcc,faze,16,v5omp,ukupno,14.0578,13.7137,17.0099
+gcc,faze,16,v5omp,part_R,0.7256,0.6736,0.9265
+gcc,faze,16,v5omp,part_S,10.8152,10.643,12.3775
+gcc,faze,16,v5omp,part_S_prije_regije,0.0022,0.0021,0.0024
+gcc,faze,16,v5omp,part_S_prefiks,0.0045,0.004,0.0053
+gcc,faze,16,v5omp,part_R_prefiks,0.0043,0.0039,0.005
+gcc,faze,16,v5omp,part_R_prije_regije,0.0025,0.0021,0.0028
+gcc,faze,16,v5omp,join,2.3187,2.2375,2.473
+gcc,propusnost,1,racunanje,ms,5.6204,5.5416,5.7494
+gcc,propusnost,2,racunanje,ms,2.8989,2.8711,3.3373
+gcc,propusnost,4,racunanje,ms,1.52,1.4507,1.6012
+gcc,propusnost,6,racunanje,ms,1.0843,0.9991,1.1967
+gcc,propusnost,8,racunanje,ms,0.9246,0.8854,1.3899
+gcc,propusnost,12,racunanje,ms,0.9522,0.9462,0.9689
+gcc,propusnost,16,racunanje,ms,0.7482,0.7289,1.1995
+gcc,takt,1,lanac_mnozenja,GHz_prosjek,4.4525,4.4417,4.5596
+gcc,takt,2,lanac_mnozenja,GHz_prosjek,4.5423,4.5184,4.5517
+gcc,takt,4,lanac_mnozenja,GHz_prosjek,4.4562,4.4555,4.4649
+gcc,takt,6,lanac_mnozenja,GHz_prosjek,4.3406,4.3182,4.3821
+gcc,takt,8,lanac_mnozenja,GHz_prosjek,4.197,4.1921,4.252
+gcc,takt,12,lanac_mnozenja,GHz_prosjek,4.1717,4.1634,4.1764
+gcc,takt,16,lanac_mnozenja,GHz_prosjek,4.1455,4.1349,4.1542
+msvc,faze,0,v5,part_R,2.2793,2.2222,2.3627
+msvc,faze,0,v5,part_S,34.143,29.3235,35.3184
+msvc,faze,0,v5,join,14.948,14.1334,15.1747
+msvc,faze,1,v5omp,ukupno,45.5362,45.0972,47.0276
+msvc,faze,1,v5omp,part_R,2.6475,2.608,2.8338
+msvc,faze,1,v5omp,part_S,28.6769,28.3076,30.0695
+msvc,faze,1,v5omp,part_S_prije_regije,0.0005,0.0004,0.0007
+msvc,faze,1,v5omp,part_S_prefiks,0.0003,0.0003,0.0004
+msvc,faze,1,v5omp,part_R_prefiks,0.0003,0.0003,0.0003
+msvc,faze,1,v5omp,part_R_prije_regije,0.0007,0.0005,0.0008
+msvc,faze,1,v5omp,join,13.8569,13.8187,13.9282
+msvc,faze,2,v5omp,ukupno,24.7631,24.3803,25.0135
+msvc,faze,2,v5omp,part_R,1.4416,1.4058,1.4754
+msvc,faze,2,v5omp,part_S,16.1477,15.852,16.4607
+msvc,faze,2,v5omp,part_S_prije_regije,0.0007,0.0006,0.001
+msvc,faze,2,v5omp,part_S_prefiks,0.0006,0.0004,0.0007
+msvc,faze,2,v5omp,part_R_prefiks,0.0005,0.0004,0.0006
+msvc,faze,2,v5omp,part_R_prije_regije,0.0008,0.0007,0.0046
+msvc,faze,2,v5omp,join,6.9499,6.9053,7.0185
+msvc,faze,4,v5omp,ukupno,15.2197,15.0003,19.2126
+msvc,faze,4,v5omp,part_R,0.8022,0.7842,1.1028
+msvc,faze,4,v5omp,part_S,10.6031,10.3227,13.1139
+msvc,faze,4,v5omp,part_S_prije_regije,0.001,0.0008,0.0012
+msvc,faze,4,v5omp,part_S_prefiks,0.0012,0.001,0.0013
+msvc,faze,4,v5omp,part_R_prefiks,0.0011,0.0009,0.0012
+msvc,faze,4,v5omp,part_R_prije_regije,0.001,0.0008,0.0052
+msvc,faze,4,v5omp,join,3.6734,3.6449,4.9323
+msvc,faze,6,v5omp,ukupno,13.2134,13.127,15.5354
+msvc,faze,6,v5omp,part_R,0.6055,0.5937,0.8134
+msvc,faze,6,v5omp,part_S,10.0121,9.7997,11.7303
+msvc,faze,6,v5omp,part_S_prije_regije,0.0011,0.001,0.0014
+msvc,faze,6,v5omp,part_S_prefiks,0.0016,0.0015,0.0018
+msvc,faze,6,v5omp,part_R_prefiks,0.0016,0.0015,0.0017
+msvc,faze,6,v5omp,part_R_prije_regije,0.0011,0.0009,0.0067
+msvc,faze,6,v5omp,join,2.6566,2.6249,3.141
+msvc,faze,8,v5omp,ukupno,13.1803,12.5821,14.3847
+msvc,faze,8,v5omp,part_R,0.5496,0.5242,0.7042
+msvc,faze,8,v5omp,part_S,10.0211,9.7841,11.0363
+msvc,faze,8,v5omp,part_S_prije_regije,0.0013,0.0012,0.0015
+msvc,faze,8,v5omp,part_S_prefiks,0.0023,0.0021,0.0025
+msvc,faze,8,v5omp,part_R_prefiks,0.0023,0.0021,0.0025
+msvc,faze,8,v5omp,part_R_prije_regije,0.0079,0.0013,0.0097
+msvc,faze,8,v5omp,join,2.3754,2.2046,2.8024
+msvc,faze,12,v5omp,ukupno,13.1267,12.9091,13.4542
+msvc,faze,12,v5omp,part_R,0.5351,0.4926,0.5531
+msvc,faze,12,v5omp,part_S,10.0726,10.0124,10.3212
+msvc,faze,12,v5omp,part_S_prije_regije,0.0017,0.0016,0.0018
+msvc,faze,12,v5omp,part_S_prefiks,0.0037,0.0036,0.0038
+msvc,faze,12,v5omp,part_R_prefiks,0.0037,0.0036,0.004
+msvc,faze,12,v5omp,part_R_prije_regije,0.0116,0.0028,0.0141
+msvc,faze,12,v5omp,join,2.3811,2.3311,2.4324
+msvc,faze,16,v5omp,ukupno,13.5278,13.4035,13.9835
+msvc,faze,16,v5omp,part_R,0.4793,0.4712,0.517
+msvc,faze,16,v5omp,part_S,10.4325,10.3942,10.5107
+msvc,faze,16,v5omp,part_S_prije_regije,0.0024,0.0023,0.0026
+msvc,faze,16,v5omp,part_S_prefiks,0.0051,0.0048,0.0052
+msvc,faze,16,v5omp,part_R_prefiks,0.005,0.0049,0.0052
+msvc,faze,16,v5omp,part_R_prije_regije,0.0159,0.0028,0.0178
+msvc,faze,16,v5omp,join,2.4437,2.3803,2.4764
+msvc,propusnost,1,racunanje,ms,5.4716,5.4436,5.5197
+msvc,propusnost,2,racunanje,ms,2.741,2.7125,2.7854
+msvc,propusnost,4,racunanje,ms,1.3959,1.3835,2.455
+msvc,propusnost,6,racunanje,ms,1.296,0.9505,1.6984
+msvc,propusnost,8,racunanje,ms,1.2791,0.7807,1.3211
+msvc,propusnost,12,racunanje,ms,0.8705,0.8562,0.9138
+msvc,propusnost,16,racunanje,ms,0.7016,0.6544,1.1673
+msvc,takt,1,lanac_mnozenja,GHz_prosjek,4.4472,4.4233,4.5646
+msvc,takt,2,lanac_mnozenja,GHz_prosjek,4.5352,4.4795,4.5578
+msvc,takt,4,lanac_mnozenja,GHz_prosjek,4.4587,4.4415,4.4693
+msvc,takt,6,lanac_mnozenja,GHz_prosjek,4.3935,4.3407,4.4322
+msvc,takt,8,lanac_mnozenja,GHz_prosjek,4.2644,4.2315,4.3274
+msvc,takt,12,lanac_mnozenja,GHz_prosjek,4.2038,4.1807,4.218
+msvc,takt,16,lanac_mnozenja,GHz_prosjek,4.1414,4.1232,4.153
 </script>
 
 <script>
@@ -549,10 +752,156 @@ msvc,v11_radix_lanac_pool_omp_simd,v5-omp-simd (16 niti),13.7,13.5,14.2,5
     crtajRedu(d, komp);
     crtajTabelu(d);
   }
-  document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#komp-seg button').forEach((b) => b.addEventListener('click', () => {
     komp = b.dataset.komp;
-    document.querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    document.querySelectorAll('#komp-seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     crtajKomp();
+  }));
+
+  // ---------- Amdahl (docs/analiza_omp/sazetak.csv, program analiza_omp.cpp) ----------
+  const amdahlRed = document.getElementById('csv-amdahl').textContent.trim().split(/\r?\n/).slice(1).map((l) => l.split(','));
+  const am = (k, mod, n, v, m) => {
+    const r = amdahlRed.find((c) => c[0] === k && c[1] === mod && c[2] === String(n) && c[3] === v && c[4] === m);
+    return r ? +r[5] : NaN;
+  };
+  const NITI = [1, 2, 4, 6, 8, 12, 16];
+  // Granice iz ANALIZA_OMP.md (odjeljak 2): racunate iz GCC propusnosti (citanje 44,5 GB/s,
+  // kopiranje sa obicnim upisima 22,7 GB/s), jer particionisanje pise obicnim upisima.
+  const GRANICA_JOIN = 3.9;      // cijeli join: particionisanje >= 9,7 ms + join >= 1,8 ms
+  const GRANICA_PART = 3.2;      // particionisanje: 31,2 ms / 9,7 ms
+  function amdahlPodaci(k) {
+    const t1 = am(k, 'faze', 1, 'v5omp', 'ukupno');
+    const serijski = am(k, 'faze', 16, 'v5omp', 'part_S_prefiks') + am(k, 'faze', 16, 'v5omp', 'part_R_prefiks') +
+      am(k, 'faze', 16, 'v5omp', 'part_S_prije_regije') + am(k, 'faze', 16, 'v5omp', 'part_R_prije_regije');
+    const part1 = am(k, 'faze', 1, 'v5omp', 'part_R') + am(k, 'faze', 1, 'v5omp', 'part_S');
+    const join1 = am(k, 'faze', 1, 'v5omp', 'join'), rac1 = am(k, 'propusnost', 1, 'racunanje', 'ms');
+    const redovi = NITI.map((p) => {
+      const t = am(k, 'faze', p, 'v5omp', 'ukupno'), S = t1 / t;
+      return {
+        p, t, S, E: S / p, e: p > 1 ? (1 / S - 1 / p) / (1 - 1 / p) : NaN,
+        part: part1 / (am(k, 'faze', p, 'v5omp', 'part_R') + am(k, 'faze', p, 'v5omp', 'part_S')),
+        join: join1 / am(k, 'faze', p, 'v5omp', 'join'),
+        rac: rac1 / am(k, 'propusnost', p, 'racunanje', 'ms')
+      };
+    });
+    return { t1, s: Math.max(serijski, 0) / t1, redovi };
+  }
+  const amd = { gcc: amdahlPodaci('gcc'), msvc: amdahlPodaci('msvc') };
+  const amdahl = (s, p) => 1 / (s + (1 - s) / p);
+  const sMax = Math.max(amd.gcc.s, amd.msvc.s);
+  const fx = (v) => f1.format(v) + '×';
+  postavi('am-s', `≤ ${nf(2).format(sMax * 100)} %`);
+  postavi('am-pred', fx(amdahl(sMax, 16)));
+  postavi('am-gcc', fx(amd.gcc.redovi[6].S));
+  postavi('am-msvc', fx(amd.msvc.redovi[6].S));
+
+  // Linijski grafikon: x = broj niti, y = ubrzanje. serije: {ime, boja, crta, vr(p)};
+  // granice: {ime, y} (horizontalne, tackaste). Krajevi linija i granica imaju direktne natpise.
+  function crtajLinije(box, o) {
+    box.replaceChildren();
+    const W = Math.max(260, box.clientWidth), H = 300;
+    const svg = el('svg', { width: '100%', viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label }, box);
+    const sveNat = o.serije.map((s) => s.kratko).concat(o.granice.map((g) => g.kratko));
+    const x0 = 34, x1 = W - measure(svg, sveNat, 't-val') - 14, yb = H - 36, yt = 8;
+    const X = (p) => x0 + (p / 16) * (x1 - x0);
+    const Y = (v) => yb - (v / o.yMax) * (yb - yt);
+    for (const v of ticks(o.yMax, 4)) {
+      el('line', { x1: x0, x2: x1, y1: Y(v), y2: Y(v), stroke: 'var(--grid)', 'stroke-width': 1 }, svg);
+      el('text', { class: 't-ax', x: x0 - 6, y: Y(v), dy: '0.35em', 'text-anchor': 'end' }, svg, f0.format(v) + '×');
+    }
+    for (const p of NITI) el('text', { class: 't-ax', x: X(p), y: yb + 16, 'text-anchor': 'middle' }, svg, String(p));
+    el('text', { class: 't-ax', x: x1, y: yb + 32, 'text-anchor': 'end' }, svg, 'broj niti');
+    const natpisi = [];
+    for (const g of o.granice) {
+      el('line', { x1: x0, x2: x1, y1: Y(g.y), y2: Y(g.y), stroke: 'var(--muted)', 'stroke-width': 2, 'stroke-dasharray': '1 4', 'stroke-linecap': 'round' }, svg);
+      natpisi.push({ y: Y(g.y), t: g.kratko });
+    }
+    for (const s of o.serije) {
+      const d = NITI.map((p, i) => `${i ? 'L' : 'M'}${X(p)},${Y(s.vr(p))}`).join('');
+      el('path', { d, fill: 'none', stroke: s.boja, 'stroke-width': 2, 'stroke-dasharray': s.crta ? '5 3' : 'none', 'stroke-linejoin': 'round' }, svg);
+      if (!s.crta) for (const p of NITI) el('circle', { cx: X(p), cy: Y(s.vr(p)), r: 4, fill: s.boja, stroke: 'var(--panel)', 'stroke-width': 2 }, svg);
+      natpisi.push({ y: Y(s.vr(16)), t: s.kratko });
+    }
+    // natpisi na desnom kraju, razmaknuti najmanje 15 px
+    natpisi.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < natpisi.length; i++) natpisi[i].y = Math.max(natpisi[i].y, natpisi[i - 1].y + 15);
+    for (let i = natpisi.length - 1; i >= 0; i--) {
+      if (natpisi[i].y > yb) natpisi[i].y = yb;
+      if (i < natpisi.length - 1) natpisi[i].y = Math.min(natpisi[i].y, natpisi[i + 1].y - 15);
+    }
+    for (const n of natpisi) el('text', { class: 't-val', x: x1 + 8, y: n.y, dy: '0.35em' }, svg, n.t);
+    // hover: najbliži broj niti, vertikalna linija i tooltip sa svim serijama
+    const tip = tooltip(box);
+    const hair = el('line', { class: 'x-hair', y1: yt, y2: yb, visibility: 'hidden' }, svg);
+    const pov = el('rect', { x: x0 - 10, y: yt, width: x1 - x0 + 20, height: yb - yt, fill: 'transparent' }, svg);
+    pov.addEventListener('pointermove', (ev) => {
+      const b = svg.getBoundingClientRect(), mx = ((ev.clientX - b.left) / b.width) * W;
+      const p = NITI.reduce((a, q) => (Math.abs(X(q) - mx) < Math.abs(X(a) - mx) ? q : a), 1);
+      hair.setAttribute('x1', X(p)); hair.setAttribute('x2', X(p)); hair.setAttribute('visibility', 'visible');
+      tip.show(ev, `${p} ${p === 1 ? 'nit' : 'niti'}`, o.tip(p));
+    });
+    pov.addEventListener('pointerleave', () => { tip.hide(); hair.setAttribute('visibility', 'hidden'); });
+  }
+
+  function crtajAmdahl() {
+    const r = (k, p) => amd[k].redovi[NITI.indexOf(p)];
+    crtajLinije(document.getElementById('ch-amdahl'), {
+      label: 'Ubrzanje v5-omp prema broju niti, GCC i MSVC, uz Amdahlovo predviđanje i granicu računara',
+      yMax: 16,
+      serije: [
+        { kratko: `GCC ${fx(r('gcc', 16).S)}`, boja: 'var(--c1)', vr: (p) => r('gcc', p).S },
+        { kratko: `MSVC ${fx(r('msvc', 16).S)}`, boja: 'var(--c2)', vr: (p) => r('msvc', p).S },
+        { kratko: `Amdahl ${fx(amdahl(sMax, 16))}`, boja: 'var(--muted)', crta: true, vr: (p) => amdahl(sMax, p) }
+      ],
+      granice: [{ kratko: `granica ≈ ${f1.format(GRANICA_JOIN)}×`, y: GRANICA_JOIN }],
+      tip: (p) => [
+        ['GCC, izmjereno', `${fx(r('gcc', p).S)} (${f1.format(r('gcc', p).t)} ms)`],
+        ['MSVC, izmjereno', `${fx(r('msvc', p).S)} (${f1.format(r('msvc', p).t)} ms)`],
+        [`Amdahl, s = ${nf(2).format(sMax * 100)} %`, fx(amdahl(sMax, p))],
+        ['granica ovog računara', `≈ ${fx(GRANICA_JOIN)}`],
+        ['Karp–Flatt e, GCC / MSVC', p > 1 ? `${f3.format(r('gcc', p).e)} / ${f3.format(r('msvc', p).e)}` : '—']
+      ]
+    });
+    const tb = document.getElementById('am-tabela');
+    tb.replaceChildren();
+    for (const p of NITI) {
+      const tr = document.createElement('tr');
+      const c = [String(p)];
+      for (const k of ['gcc', 'msvc']) {
+        const x = r(k, p);
+        c.push(f2.format(x.t), f2.format(x.S) + '×', f2.format(x.E), p > 1 ? f3.format(x.e) : '—');
+      }
+      c.forEach((t) => tr.appendChild(Object.assign(document.createElement('td'), { textContent: t })));
+      tb.appendChild(tr);
+    }
+  }
+
+  let fazeKomp = 'gcc';
+  function crtajFaze() {
+    const d = amd[fazeKomp];
+    const r = (p) => d.redovi[NITI.indexOf(p)];
+    crtajLinije(document.getElementById('ch-faze'), {
+      label: `Ubrzanje po fazama v5-omp prema broju niti, ${KOMP[fazeKomp]}`,
+      yMax: 8,
+      serije: [
+        { kratko: `join ${fx(r(16).join)}`, boja: 'var(--c0)', vr: (p) => r(p).join },
+        { kratko: `particionisanje ${fx(r(16).part)}`, boja: 'var(--c3)', vr: (p) => r(p).part },
+        { kratko: `računanje ${fx(r(16).rac)}`, boja: 'var(--muted)', crta: true, vr: (p) => r(p).rac }
+      ],
+      granice: [{ kratko: `RAM ≈ ${f1.format(GRANICA_PART)}×`, y: GRANICA_PART }],
+      tip: (p) => [
+        ['join po particijama', fx(r(p).join)],
+        ['particionisanje R i S', fx(r(p).part)],
+        ['čisto računanje (sqrt + sin)', fx(r(p).rac)],
+        ['takt (GHz)', f2.format(am(fazeKomp, 'takt', p, 'lanac_mnozenja', 'GHz_prosjek'))],
+        ['granica RAM-a za particionisanje', `≈ ${fx(GRANICA_PART)}`]
+      ]
+    });
+  }
+  document.querySelectorAll('#faze-seg button').forEach((b) => b.addEventListener('click', () => {
+    fazeKomp = b.dataset.komp;
+    document.querySelectorAll('#faze-seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    crtajFaze();
   }));
 
   function sve() {
@@ -561,6 +910,8 @@ msvc,v11_radix_lanac_pool_omp_simd,v5-omp-simd (16 niti),13.7,13.5,14.2,5
       'Vrijeme po joinu, v7 prema v7-omp i v7-omp-simd', 'v7_radix_lanac_unroll');
     crtajVrijeme('ch-par-v5', ['v5_radix_lanac_pool', 'v10_radix_lanac_pool_omp', 'v11_radix_lanac_pool_omp_simd'],
       'Vrijeme po joinu, v5 prema v5-omp i v5-omp-simd', 'v5_radix_lanac_pool');
+    crtajAmdahl();
+    crtajFaze();
     crtajKomp();
   }
   sve();
